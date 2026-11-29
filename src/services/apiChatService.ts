@@ -14,7 +14,7 @@ import type { ChatErrorCode, ChatRequest } from '../types/chat'
 import type { ChatService } from './chatService'
 
 export const CHAT_API_ENDPOINT = '/api/chat'
-export const DEFAULT_CHAT_TIMEOUT_MS = 30_000
+export const DEFAULT_CHAT_TIMEOUT_MS = 45_000
 
 export class ChatClientError extends Error {
   readonly code: ChatErrorCode
