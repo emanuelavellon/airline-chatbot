@@ -1,0 +1,38 @@
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { createChatController } from '../services/chatController'
+import { chatService, type ChatService } from '../services/chatService'
+import type { Language } from '../types/chat'
+
+export function useChat(language: Language, service: ChatService = chatService) {
+  const [controller] = useState(() => createChatController(service))
+  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+
+  useEffect(() => () => controller.dispose(), [controller])
+
+  const sendMessage = useCallback(
+    (text: string): boolean => controller.sendMessage(text, language),
+    [controller, language],
+  )
+
+  const retry = useCallback((): boolean => controller.retry(language), [controller, language])
+
+  const clearError = useCallback(() => controller.clearError(), [controller])
+
+  const clearConversation = useCallback(() => controller.clearConversation(), [controller])
+
+  const hasError = state.errorCode !== null
+  const canRetry =
+    hasError && state.errorCode !== 'INVALID_INPUT' && state.messages.at(-1)?.role === 'user'
+
+  return {
+    messages: state.messages,
+    isLoading: state.isLoading,
+    hasError,
+    errorCode: state.errorCode,
+    canRetry,
+    sendMessage,
+    retry,
+    clearError,
+    clearConversation,
+  }
+}

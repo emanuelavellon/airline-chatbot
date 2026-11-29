@@ -5,15 +5,27 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:ai": "CLOUDFLARE_REMOTE_AI=true vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "cf-typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply air-india-db --local"
   },
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "hono": "^4.13.23",
+    "lucide-react": "^1.83.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.70.2",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
@@ -25,6 +37,8 @@
     "globals": "^17.14.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.73.0",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.0"
   }
 }

@@ -1,122 +1,143 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useRef, useState } from 'react'
+import { ChatHeader } from './components/ChatHeader'
+import { ChatInput } from './components/ChatInput'
+import { MessageList } from './components/MessageList'
+import { Sidebar } from './components/Sidebar'
+import { WelcomeScreen } from './components/WelcomeScreen'
+import { useChat } from './hooks/useChat'
+import { useMediaQuery } from './hooks/useMediaQuery'
+import { getTranslations } from './i18n/translations'
+import { chatServiceMode } from './services/chatService'
+import type { Language } from './types/chat'
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+/** Waits a frame so the main content is no longer inert when the drawer closes. */
+function focusAfterRender(element: HTMLElement | null) {
+  requestAnimationFrame(() => element?.focus())
 }
 
-export default App
+export default function App() {
+  const [language, setLanguage] = useState<Language>('en')
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const isDesktop = useMediaQuery('(min-width: 1024px)')
+  const {
+    messages,
+    isLoading,
+    hasError,
+    errorCode,
+    canRetry,
+    sendMessage,
+    retry,
+    clearError,
+    clearConversation,
+  } = useChat(language)
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+
+  const t = getTranslations(language, chatServiceMode)
+  const isDrawerOpen = !isDesktop && isSidebarOpen
+
+  useEffect(() => {
+    document.documentElement.lang = language
+  }, [language])
+
+  useEffect(() => {
+    if (!isDrawerOpen) return
+    closeButtonRef.current?.focus()
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setIsSidebarOpen(false)
+      focusAfterRender(menuButtonRef.current)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isDrawerOpen])
+
+  function closeSidebar() {
+    setIsSidebarOpen(false)
+    focusAfterRender(menuButtonRef.current)
+  }
+
+  function focusInput() {
+    focusAfterRender(textareaRef.current)
+  }
+
+  function handleNewChat() {
+    clearConversation()
+    setIsSidebarOpen(false)
+    focusInput()
+  }
+
+  function handleSuggestion(text: string) {
+    if (isLoading) return
+    sendMessage(text)
+    setIsSidebarOpen(false)
+    focusInput()
+  }
+
+  const inputError =
+    messages.length === 0 && errorCode !== null ? t.errors[errorCode] : null
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-ivory-50">
+      <a
+        href="#chat-input"
+        className="sr-only z-50 rounded-lg bg-burgundy-900 px-4 py-2 text-ivory-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        {t.skipToInput}
+      </a>
+
+      <Sidebar
+        isOpen={isDesktop || isSidebarOpen}
+        isDesktop={isDesktop}
+        isLoading={isLoading}
+        language={language}
+        onClose={closeSidebar}
+        onNewChat={handleNewChat}
+        onSuggestionClick={handleSuggestion}
+        closeButtonRef={closeButtonRef}
+        t={t}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col" inert={isDrawerOpen}>
+        <ChatHeader
+          language={language}
+          onLanguageChange={setLanguage}
+          onClearConversation={handleNewChat}
+          canClear={messages.length > 0 || isLoading}
+          onOpenMenu={() => setIsSidebarOpen(true)}
+          menuButtonRef={menuButtonRef}
+          isMenuOpen={isDrawerOpen}
+          t={t}
+        />
+
+        <main className="flex-1 overflow-y-auto">
+          {messages.length === 0 ? (
+            <WelcomeScreen language={language} onSuggestionClick={handleSuggestion} t={t} />
+          ) : (
+            <MessageList
+              messages={messages}
+              isLoading={isLoading}
+              hasError={hasError}
+              errorCode={errorCode}
+              canRetry={canRetry}
+              onRetry={retry}
+              t={t}
+            />
+          )}
+        </main>
+
+        <ChatInput
+          onSend={sendMessage}
+          isLoading={isLoading}
+          inputError={inputError}
+          onClearInputError={clearError}
+          textareaRef={textareaRef}
+          t={t}
+        />
+      </div>
+    </div>
+  )
+}
