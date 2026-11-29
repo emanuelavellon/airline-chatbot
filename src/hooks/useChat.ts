@@ -16,6 +16,8 @@ export function useChat(language: Language, service: ChatService = chatService) 
 
   const retry = useCallback((): boolean => controller.retry(language), [controller, language])
 
+  const cancel = useCallback(() => controller.cancel(), [controller])
+
   const clearError = useCallback(() => controller.clearError(), [controller])
 
   const clearConversation = useCallback(() => controller.clearConversation(), [controller])
@@ -24,14 +26,20 @@ export function useChat(language: Language, service: ChatService = chatService) 
   const canRetry =
     hasError && state.errorCode !== 'INVALID_INPUT' && state.messages.at(-1)?.role === 'user'
 
+  const isStreamingAssistant =
+    state.isLoading && state.messages.at(-1)?.role === 'assistant'
+
   return {
     messages: state.messages,
     isLoading: state.isLoading,
+    streamPhase: state.streamPhase,
+    isStreamingAssistant,
     hasError,
     errorCode: state.errorCode,
     canRetry,
     sendMessage,
     retry,
+    cancel,
     clearError,
     clearConversation,
   }

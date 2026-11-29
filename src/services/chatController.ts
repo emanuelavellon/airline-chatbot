@@ -1,4 +1,5 @@
-import type { ChatErrorCode, ChatMessage, Language } from '../types/chat'
+import type { ChatStreamStatusPhase } from '../../shared/chatStreamSchema'
+import type { ChatErrorCode, ChatMessage, ChatSource, Language } from '../types/chat'
 import { isAbortError, toChatErrorCode } from './apiChatService'
 import { chatService, MAX_MESSAGE_LENGTH, type ChatService } from './chatService'
 
@@ -6,6 +7,8 @@ export interface ChatSessionState {
   readonly messages: ChatMessage[]
   readonly isLoading: boolean
   readonly errorCode: ChatErrorCode | null
+  /** Latest SSE status phase while waiting for the first text delta; null once text starts. */
+  readonly streamPhase: ChatStreamStatusPhase | null
 }
 
 export interface ChatSessionController {
@@ -13,31 +16,43 @@ export interface ChatSessionController {
   subscribe(listener: () => void): () => void
   sendMessage(text: string, language: Language): boolean
   retry(language: Language): boolean
+  /** Abort the in-flight stream; keeps the user turn so retry remains available. */
+  cancel(): void
   clearError(): void
   clearConversation(): void
   dispose(): void
 }
 
-function createMessage(role: ChatMessage['role'], content: string): ChatMessage {
+function createMessage(
+  role: ChatMessage['role'],
+  content: string,
+  sources?: ChatMessage['sources'],
+): ChatMessage {
   return {
     id: crypto.randomUUID(),
     role,
     content,
     createdAt: Date.now(),
+    ...(sources && sources.length > 0 ? { sources } : {}),
   }
+}
+
+function withSources(message: ChatMessage, sources: ChatSource[]): ChatMessage {
+  return sources.length > 0 ? { ...message, sources } : { ...message, sources: undefined }
 }
 
 /**
  * Stateful conversation coordinator backing useChat().
  * Enforces synchronous duplicate-submission prevention, non-truncating input
- * validation, AbortController cancellation, and session-version guards so
- * cleared conversations can never receive stale responses.
+ * validation, AbortController cancellation, progressive stream updates, and
+ * session-version guards so cleared conversations can never receive stale responses.
  */
 export function createChatController(service: ChatService = chatService): ChatSessionController {
   let state: ChatSessionState = {
     messages: [],
     isLoading: false,
     errorCode: null,
+    streamPhase: null,
   }
 
   let activeController: AbortController | null = null
@@ -51,52 +66,123 @@ export function createChatController(service: ChatService = chatService): ChatSe
     }
   }
 
+  function isStale(
+    controller: AbortController,
+    requestVersion: number,
+  ): boolean {
+    return (
+      controller.signal.aborted ||
+      activeController !== controller ||
+      sessionVersion !== requestVersion
+    )
+  }
+
   async function requestReply(history: ChatMessage[], language: Language): Promise<void> {
     const controller = new AbortController()
     const requestVersion = sessionVersion
     activeController = controller
 
+    let assistantId: string | null = null
+    let receivedDelta = false
+
     setState({
       messages: history,
       isLoading: true,
       errorCode: null,
+      streamPhase: 'started',
     })
 
     try {
-      const { reply } = await service.sendMessage(
+      const { reply, sources } = await service.sendMessage(
         {
           messages: history.map(({ role, content }) => ({ role, content })),
           language,
         },
         controller.signal,
+        {
+          onStatus(phase) {
+            if (isStale(controller, requestVersion) || receivedDelta) return
+            setState({
+              ...state,
+              streamPhase: phase,
+            })
+          },
+          onTextDelta(text) {
+            if (isStale(controller, requestVersion)) return
+            receivedDelta = true
+
+            if (assistantId === null) {
+              const assistant = createMessage('assistant', text)
+              assistantId = assistant.id
+              setState({
+                messages: [...history, assistant],
+                isLoading: true,
+                errorCode: null,
+                streamPhase: null,
+              })
+              return
+            }
+
+            setState({
+              messages: state.messages.map((message) =>
+                message.id === assistantId
+                  ? { ...message, content: message.content + text }
+                  : message,
+              ),
+              isLoading: true,
+              errorCode: null,
+              streamPhase: null,
+            })
+          },
+          onSources(nextSources) {
+            if (isStale(controller, requestVersion) || assistantId === null) return
+            setState({
+              ...state,
+              messages: state.messages.map((message) =>
+                message.id === assistantId ? withSources(message, nextSources) : message,
+              ),
+            })
+          },
+        },
       )
 
-      if (
-        controller.signal.aborted ||
-        activeController !== controller ||
-        sessionVersion !== requestVersion
-      ) {
+      if (isStale(controller, requestVersion)) {
         return
       }
 
       activeController = null
+
+      if (!receivedDelta) {
+        // Mock / non-streaming transports: append the full reply at once.
+        setState({
+          messages: [...state.messages, createMessage('assistant', reply, sources)],
+          isLoading: false,
+          errorCode: null,
+          streamPhase: null,
+        })
+        return
+      }
+
+      // Finalize progressive message with canonical done.reply + sources.
       setState({
-        messages: [...state.messages, createMessage('assistant', reply)],
+        messages: state.messages.map((message) => {
+          if (message.id !== assistantId) return message
+          return withSources({ ...message, content: reply }, sources ?? [])
+        }),
         isLoading: false,
         errorCode: null,
+        streamPhase: null,
       })
     } catch (error) {
-      if (
-        controller.signal.aborted ||
-        isAbortError(error) ||
-        activeController !== controller ||
-        sessionVersion !== requestVersion
-      ) {
+      if (isStale(controller, requestVersion) || isAbortError(error)) {
         if (activeController === controller) {
           activeController = null
+          // Drop incomplete assistant text; keep the user turn for retry.
           setState({
-            ...state,
+            messages: history,
             isLoading: false,
+            errorCode: null,
+            streamPhase: null,
           })
         }
         return
@@ -104,9 +190,10 @@ export function createChatController(service: ChatService = chatService): ChatSe
 
       activeController = null
       setState({
-        ...state,
+        messages: history,
         isLoading: false,
         errorCode: toChatErrorCode(error),
+        streamPhase: null,
       })
     }
   }
@@ -159,6 +246,12 @@ export function createChatController(service: ChatService = chatService): ChatSe
       return true
     },
 
+    cancel() {
+      const pending = activeController
+      if (!pending) return
+      pending.abort()
+    },
+
     clearError() {
       if (state.errorCode === null) return
       setState({
@@ -177,6 +270,7 @@ export function createChatController(service: ChatService = chatService): ChatSe
         messages: [],
         isLoading: false,
         errorCode: null,
+        streamPhase: null,
       })
     },
 

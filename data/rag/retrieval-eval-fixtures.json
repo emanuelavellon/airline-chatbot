@@ -1,0 +1,61 @@
+{
+  "version": "4.3.4",
+  "phase": "4.3.4",
+  "disclaimer": "Independently reviewed retrieval evaluation fixtures for Maharaja assessment. Lists chunk IDs and short answer-bearing phrases only; does not republish substantial Air India website content.",
+  "contentReuse": {
+    "status": "restricted_local_assessment_only",
+    "mayPublishSubstantialContent": false,
+    "localAssessmentStorageAllowed": true,
+    "note": "Answer-bearing phrases are short anchors for offline relevance checks, not full policy extracts."
+  },
+  "namespace": "air-india-policies-v1",
+  "topK": 5,
+  "queries": [
+    {
+      "id": "cabin-baggage-weight-economy",
+      "query": "cabin baggage weight allowance for economy",
+      "relevantChunkIds": [
+        "cabin-baggage:cabin-baggage:table:5:p0",
+        "cabin-baggage:cabin-baggage:list:6:p0",
+        "cabin-baggage:cabin-baggage:paragraph:4:p0"
+      ],
+      "knownIrrelevantChunkIds": [
+        "checked-baggage-allowance:checked-baggage-allowance:table:2:p0"
+      ],
+      "answerBearingPhrases": ["7 kg", "cabin baggage", "Maximum weight"],
+      "reviewNotes": "Live top hit was checked-baggage domestic allowance table (15–40 kg). That answers checked baggage, not cabin/carry-on weight. Cabin table:5 states Economy cabin max 7 kg / 15 lb."
+    },
+    {
+      "id": "web-check-in-window",
+      "query": "when does web check-in open before departure",
+      "relevantChunkIds": [
+        "faq-check-in:faq-check-in:faq:3:p0"
+      ],
+      "knownIrrelevantChunkIds": [],
+      "answerBearingPhrases": ["48 hours", "online check-in", "before the scheduled departure"],
+      "reviewNotes": "Live top hit faq-check-in:faq:3:p0 is answer-bearing (opens 48 hours before departure). Category-only expectCategory=check_in caused a false negative because the chunk is tagged faq."
+    },
+    {
+      "id": "refund-after-cancellation",
+      "query": "how to request a refund after cancellation",
+      "relevantChunkIds": [
+        "faq-payment-refund-cancellations:faq-payment-refund-cancellations:faq:1:p0",
+        "faq-payment-refund-cancellations:faq-payment-refund-cancellations:paragraph:40:p0",
+        "faq-payment-refund-cancellations:faq-payment-refund-cancellations:faq:2:p0"
+      ],
+      "knownIrrelevantChunkIds": [],
+      "answerBearingPhrases": ["request a refund", "manage booking", "website or mobile app"],
+      "reviewNotes": "Live top hit paragraph:40:p0 explains website/app refund steps and is relevant. Category-only expectCategory=refund failed because the document category is payment."
+    },
+    {
+      "id": "flight-status-delay",
+      "query": "flight status delay information",
+      "relevantChunkIds": [
+        "flight-status:flight-status:note:1:p0"
+      ],
+      "knownIrrelevantChunkIds": [],
+      "answerBearingPhrases": ["flight", "status", "departure and arrival"],
+      "reviewNotes": "Live top hit flight-status:note:1:p0 is on-topic for status lookup and delay/change awareness."
+    }
+  ]
+}

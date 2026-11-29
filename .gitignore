@@ -29,3 +29,16 @@ dist-ssr
 !.dev.vars.example
 .env*
 !.env.example
+
+# Transient raw HTML snapshots for document collection (not for publication)
+data/rag/.html-cache/
+
+# Generated Air India extracts / chunks (local assessment only; do not publish)
+data/rag/documents.json
+data/rag/extraction-report.json
+data/rag/chunks.json
+data/rag/chunking-report.json
+data/rag/ingestion-report.json
+data/rag/retrieval-eval-report.json
+data/rag/smoke-validation-report.json
+data/rag/.tmp-chunk-test/

@@ -3,12 +3,17 @@
   "name": "airline-chatbot",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/api"]
   },
   "vars": {
-    "AI_INFERENCE_ENABLED": "false"
+    "AI_INFERENCE_ENABLED": "false",
+    // Vector-only retrieval is the default; set "true" only to enable Phase 4.3.5 hybrid rerank at runtime.
+    "POLICY_RETRIEVAL_RERANK_ENABLED": "false",
+    // Production/offline default. `npm run dev:ai` raises this to 150 via Vite overrides.
+    "DAILY_INFERENCE_LIMIT": "50"
   },
   "ai": {
     "binding": "AI"

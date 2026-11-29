@@ -171,7 +171,7 @@ describe('worker API routes (mocked bindings)', () => {
     ])
   })
 
-  it('strips internal reasoning tags so thought content is never exposed', async () => {
+  it('strips internal reasoning tags and dom_thought markers so leaks are never exposed', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     const { env } = createMockEnv({
       aiRunImpl: async () => ({
@@ -186,7 +186,8 @@ describe('worker API routes (mocked bindings)', () => {
             logprobs: null,
             message: {
               role: 'assistant',
-              content: '<thought>Internal chain of thought</thought>नमस्ते! मैं आपकी सहायता के लिए यहाँ हूँ।',
+              content:
+                '<thought>Internal chain of thought</thought>नमस्ते! dom_thought मैं आपकी सहायता के लिए यहाँ हूँ।',
               refusal: null,
             },
           },
@@ -196,9 +197,11 @@ describe('worker API routes (mocked bindings)', () => {
 
     const response = await postChat({ message: 'नमस्ते', language: 'hi' }, env)
     expect(response.status).toBe(200)
-    const payload = (await response.json()) as { reply: string }
+    const payload = (await response.json()) as { reply: string; sources?: unknown }
     expect(payload.reply).toBe('नमस्ते! मैं आपकी सहायता के लिए यहाँ हूँ।')
     expect(payload.reply).not.toContain('Internal chain of thought')
+    expect(payload.reply).not.toContain('dom_thought')
+    expect(payload.sources).toBeUndefined()
   })
 
   it('rejects non-JSON Content-Type with HTTP 415', async () => {

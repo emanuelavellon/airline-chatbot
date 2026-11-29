@@ -6,68 +6,161 @@
 **Maharaja — AI Assistant** is an independent technical assessment (not affiliated with or operated by Air India) providing a bilingual (English/Hindi) airline information assistant within Cloudflare Free Tier limits.
 
 - **Frontend:** React `19.3.1`, Vite `8.4.0`, TypeScript `6.0.3` (`strict: true`), Tailwind CSS `4.3.5`, `lucide-react`, `react-markdown` + `remark-gfm`.
-- **Backend:** Cloudflare Workers (`compatibility_date: "2026-11-28"`), `@cloudflare/vite-plugin` `1.70.2`, Wrangler `4.169.0`, Hono `4.13.23`, Zod `4.6.7`.
-- **AI & Data:** Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`, planned `@cf/baai/bge-m3`), Cloudflare D1, Cloudflare Vectorize.
+- **Backend:** Cloudflare Workers (`compatibility_date: "2026-11-28"`, `nodejs_compat`), `@cloudflare/vite-plugin` `1.70.2`, Wrangler `4.169.0`, Hono `4.13.23`, Zod `4.6.7`.
+- **AI & Data:** Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`, `@cf/baai/bge-m3`), Cloudflare D1, Cloudflare Vectorize (`air-india-policies`, 1024 dims, cosine).
+- **RAG pipeline:** collection → chunking → smoke → ingest → eval → rerank experiment → runtime retrieval → grounded answers & structured citations → backend SSE streaming → **Phase 5.2 React streaming UI**.
 - **Testing & Linting:** Vitest `5.1.2`, ESLint `10.16.0`.
 
 ## 2. Current Architecture
-Single-origin full-stack setup served via Vite + Cloudflare Workers Static Assets:
-- Static SPA assets are served with `not_found_handling: "single-page-application"`, while `run_worker_first: ["/api/*", "/api"]` routes all API traffic to the Hono Worker (`worker/index.ts`).
-- TypeScript project references strictly isolate browser DOM types (`tsconfig.app.json` -> `src/`, `shared/`), Node build config (`tsconfig.node.json` -> `vite.config.ts`), and Worker runtime types (`tsconfig.worker.json` -> `worker/`, `shared/`, `worker-configuration.d.ts`).
-- **Important current state:** Full-stack chat (`src/` <-> `POST /api/chat`) and native Gemma 4 function calling wired to the simulated flight search service (`searchFlights` via `FlightProvider`) are complete and verified. Official Air India policy RAG (`@cf/baai/bge-m3` + `VECTORIZE`) is the next planned phase.
+Single-origin Vite + Workers Static Assets stack. **Phases 1–5.2 complete** (offline for 5.2). Chat uses Gemma tool calling (`searchFlights` + `lookupAirlinePolicies`). The React UI consumes `POST /api/chat/stream` (SSE) with progressive text rendering and Stop cancellation. Non-streaming `POST /api/chat` remains available. Successful policy answers attach `{ reply, sources? }` / stream `sources` + `done` with server-derived knowledge-base references. `AI_INFERENCE_ENABLED` remains `"false"` in committed Wrangler config. D1 stays `remote: false`. `npm run dev:ai` opts into remote AI + Vectorize via in-place binding mutation.
 
 ## 3. Completed Phases
-- **Phase 1 — Frontend Chat Interface (Complete):** Responsive burgundy/crimson/ivory/gold UI, custom `BrandMark` monogram, persistent independent-demo disclaimers, sidebar/mobile drawer with suggested questions, English/Hindi selector (`en`/`hi`), `Namaste` welcome state, plain-text user bubbles vs. sanitized Markdown assistant bubbles, auto-scroll, loading/error/retry states, keyboard accessibility, and isolated `ChatService` interface backed by `mockChatService`.
-- **Phase 2.1 — Cloudflare Backend Foundation (Complete):** Git secret hygiene (`.gitignore`), `wrangler.jsonc`, generated `worker-configuration.d.ts`, isolated `tsconfig.worker.json`, unified `@cloudflare/vite-plugin` workflow, `GET /api/health`, and JSON `404`/`500` handlers.
-- **Phase 2.2 — Workers AI LLM Integration (Complete):** Shared Zod contract (`shared/chatSchema.ts`), concise bilingual `systemPrompt`, typed Gemma 4 `llmService`, atomic D1 daily quota `usageService` + local migration, and `POST /api/chat` route with opt-in remote AI gate.
-  - **Manually verified results:** Real Gemma 4 inference via `POST /api/chat` (`npm run dev:ai`) returned **HTTP 200**, respected system prompt disclaimers, and incremented local D1 `daily_inference_usage` (`attempt_count = 1`).
-- **Phase 2.3 — Frontend Integration (Complete):** Typed `apiChatService` (`fetch`, `AbortSignal`, response normalization), `VITE_CHAT_SERVICE_MODE` (`mock` in `npm run dev`; `api` in `npm run dev:ai` and `npm run build` without silent fallback), history bounding (`<= 6` turns, `<= 1000` chars/turn, `<= 8000` combined), non-truncating 2,000-char input validation, `chatController` stale-response/duplicate-send guards, and localized `en`/`hi` error + mode notices.
-- **Phase 3.1 — Flight Search Service (Complete):** Deterministic, pure TypeScript `searchFlights({ origin, destination, date })` service backed by 30 recurring simulated flights (`SIM-101`..`SIM-306`) across `DEL`, `BOM`, `BLR`, `LHR`, `JFK`, and `DXB` (including `DEL -> BOM` at `06:00`, `09:30`, and `14:15`), English/Hindi airport alias resolution, Zod schemas (`worker/schemas/flightSchema.ts`), `Asia/Kolkata` past-date rejection, derived departure/arrival dates, and explicit simulated-data metadata.
-- **Phase 3.2 — Native Function Calling & Flight Search Integration (Complete):** Native OpenAI-compatible Gemma 4 function calling (`tools`, `tool_choice: 'auto'`, `parallel_tool_calls: false` on pass 1; `tool_choice: 'none'` on pass 2), minimal `FlightProvider` async contract + mock adapter, strict Zod validation & single-tool allowlisting (`worker/tools/flightTools.ts`), bounded execution (max 1 tool call, max 2 inferences), per-inference atomic D1 quota reservation with localized deterministic fallback summary if daily quota hits 50/50 after tool execution, dynamic `Asia/Kolkata` reference clock in `systemPrompt`, and 45s frontend timeout for 2-inference turns.
+- **Phases 1–4.3.3:** corpus ingest complete (356/356).
+- **Phase 4.3.4 / 4.3.5:** retrieval eval + rerank experiment (vector-only default; see §4).
+- **Phase 4.4:** runtime RAG chat grounding — **closed** after live validation (see §5).
+- **Phase 4.5:** structured citations + UI references — **closed** after live validation (see §6).
+- **Phase 5.1:** backend response streaming — **closed** offline (see §7).
+- **Phase 5.1.1:** streaming text integrity fix — **closed** after live validation (see §7.1 / §11).
+- **Phase 5.2:** frontend streaming & cancellation — **closed** offline (see §12).
 
-## 4. Provisioned Cloudflare Resources & Bindings
-Do **not** recreate, delete, or run remote migrations against these existing resources without explicit approval:
-- `AI` — Workers AI binding.
-- `VECTORIZE` — Vectorize index `air-india-policies` (`1024` dimensions, `cosine` metric; unused until RAG phase).
-- `DB` — D1 database `air-india-db` (configured with `remote: false` and `migrations_dir: "migrations"` in `wrangler.jsonc`).
-- `AI_INFERENCE_ENABLED` — Worker var defaulting to `"false"` in `wrangler.jsonc`.
+## 4. Phase 4.3.5 — Closed (Rerank Experiment)
+Vector-only remains the runtime default (`POLICY_RETRIEVAL_RERANK_ENABLED=false`). Live baseline Hit@1/3 **0.75**, Hit@5 **1.0**, MRR **0.8125**; rerank worsened Hit@1/MRR under current labels. Weights not retuned against the four fixtures.
 
-## 5. Key Files & Responsibilities
-- `wrangler.jsonc` — Worker entry, SPA static routing, bindings, and default `AI_INFERENCE_ENABLED: "false"`.
-- `vite.config.ts` — React, Tailwind, Vitest, safe `VITE_CHAT_SERVICE_MODE` definition, and `@cloudflare/vite-plugin` (`remoteBindings: false` default; opt-in `CLOUDFLARE_REMOTE_AI=true` in `serve` mode).
-- `shared/chatSchema.ts` — Strict Zod schemas (`chatRequestSchema`, `chatResponseSchema`), size constants, and inferred types.
-- `migrations/0001_daily_usage.sql` — Local D1 schema for `daily_inference_usage`.
-- `worker/index.ts` & `worker/routes/chat.ts` — Hono app mounting `/api/health`, `POST /api/chat` pipeline (`createChatRoutes`), JSON `404`, and safe `onError`.
-- `worker/prompts/systemPrompt.ts` — `buildSystemPrompt(language, { now })` injecting current `Asia/Kolkata` date/tomorrow, flight tool rules, policy non-fabrication, and prompt-injection resistance.
-- `worker/services/llmService.ts` — Bounded 1-or-2-pass Gemma 4 orchestration (`GEMMA_MODEL_ID`, `GEMMA_GENERATION_CONFIG`), per-inference quota hook, `<thought>`/`<thinking>` stripping, and safe metadata logging.
-- `worker/tools/flightTools.ts` — `SEARCH_FLIGHTS_TOOL` definition, `validateSingleToolCall()`, allowlisted `executeAllowlistedToolCall()`, and localized `formatDeterministicFlightSummary()`.
-- `worker/services/flightProvider.ts` — Minimal `FlightProvider` async interface and `createMockFlightProvider()` wrapping `searchFlights()`.
-- `worker/data/flights.json`, `worker/data/airports.ts`, `worker/schemas/flightSchema.ts`, `worker/services/flightSearchService.ts` — 30 recurring simulated flights (`SIM-NNN`), English/Hindi airport aliases, Zod schemas, and pure `searchFlights()`.
-- `worker/services/usageService.ts` — Atomic UTC daily reservation (`DAILY_INFERENCE_LIMIT = 50`), fail-closed error handling.
-- `src/services/apiChatService.ts`, `src/services/chatService.ts`, `src/services/mockChatService.ts`, `src/services/chatController.ts` — Frontend HTTP client (`DEFAULT_CHAT_TIMEOUT_MS = 45_000`), mode selector, mock service, and session coordinator.
+## 5. Phase 4.4 — Closed (Runtime Semantic Retrieval)
+- Live validation (operator): **7/7** functional scenarios passed; D1 inference counter **32/50**; four successful RAG queries with mean retrieval latency **967ms**; D1 integrity **20/20**.
+- Hindi `dom_thought` leak and context-budget truncation informed Phase 4.5 cleanup/truncation improvements.
+- Dev:ai Vectorize `QUERY_FAILED` fixed via in-place `remote: true` mutation (`shared/devAiRemoteBindings.ts`).
 
-## 6. Current API & Tool Contracts
-All HTTP API responses set `Cache-Control: no-store` and `Content-Type: application/json`.
+### Inference cost per intent (unchanged through 5.2 — no extra LLM calls)
+| Intent | Units | Breakdown |
+|--------|------:|-----------|
+| General conversation | **1** | Gemma #1 |
+| Flight search | **2** | Gemma #1 + Gemma #2 |
+| Policy question | **3** | Gemma #1 + BGE-M3 embed + Gemma #2 |
 
-- **`GET /api/health` (`200`):** `{"status":"ok","service":"maharaja-api","version":"0.1.0"}`
-- **`POST /api/chat` (`200`):**
-  - **Request (`<= 64 KiB`):** `{ "message": string (trimmed, 1..2000), "language": "en" | "hi", "history"?: Array<{ "role": "user" | "assistant", "content": string (trimmed, 1..1000) }> (max 6) }`, combined text `<= 8000` chars (`z.strictObject`).
-  - **Response:** `{ "reply": string }` (internal `tool_calls`, `tool` messages, and `<thought>` tags are never exposed).
-  - **Errors:** `400`, `413`, `415`, `429` (daily 50-attempt D1 limit on pass 1 or upstream AI quota), `502` (invalid model output, unknown tool, malformed tool args, or rogue multiple/second-pass tool calls), `503` (inference disabled, D1 failure, or AI provider unavailable), `500`.
-- **Native Tool (`searchFlights`):**
-  - **Arguments (`flightSearchArgsSchema`):** `{ origin: string, destination: string, date: string (YYYY-MM-DD) }`.
-  - **Protocol:** Pass 1 uses `tools: [SEARCH_FLIGHTS_TOOL], tool_choice: 'auto', parallel_tool_calls: false`. If called, Worker appends `{ role: 'assistant', content, tool_calls: [call] }` + `{ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) }` and runs Pass 2 with `tool_choice: 'none'`.
+## 6. Phase 4.5 — Closed (Grounded Answers & Structured Citations)
+Live validation completed (operator):
+- All **8** functional checks passed.
+- Insufficient grounding: retrieval ok, `sourcesAttached` false.
+- Supported grounding: retrieval ok, `sourcesAttached` true.
+- **186** automated tests passed at close of 4.5.
+- Daily inference limit: `dev:ai` **150**, production **50**.
 
-## 7. Gemma 4 & Per-Inference Quota Accounting
-- **Model:** `@cf/google/gemma-4-26b-a4b-it` (`max_completion_tokens: 512`, `temperature: 0.3`, `stream: false`, `n: 1`, `chat_template_kwargs: { enable_thinking: false }`).
-- **Per-Inference D1 Quota (`daily_inference_usage`):** Every `env.AI.run()` call independently reserves 1 atomic attempt against `DAILY_INFERENCE_LIMIT = 50` (1 attempt for normal/clarifying turns; 2 attempts for tool-assisted turns). If attempt #50 is consumed by Pass 1 and Pass 2 hits `DAILY_LIMIT_EXCEEDED` after verified `searchFlights` execution, the Worker returns `formatDeterministicFlightSummary(result, language)` (`HTTP 200`) without a second `AI.run` call. D1 storage errors always fail closed (`HTTP 503`).
+- **API:** `chatResponseSchema` accepts optional `sources[]` (`id`, `title`, `url`, `category?`, `kind`).
+- **Grounding gate:** trailer `[[maharaja_grounding:supported|insufficient]]` stripped before clients; sources only when `supported` + validated passages.
+- **UI:** collapsible Knowledge base references panel (now also fed by streaming `sources` / `done`).
 
-## 8. Development Modes & Automated Test Status
-- **Safe default (`npm run dev`):** Frontend selects `mockChatService`; Worker keeps `remoteBindings: false` and `AI_INFERENCE_ENABLED="false"`.
-- **Opt-in real AI (`npm run dev:ai`):** Frontend selects `apiChatService`; Worker enables remote access **only** on `AI` (`DB` stays local; `VECTORIZE` stays disconnected) and sets `AI_INFERENCE_ENABLED="true"`. Production builds (`npm run build`) use `apiChatService` while preserving `AI_INFERENCE_ENABLED="false"` on the Worker.
-- **Verified validation results:** `npm run lint` (0 errors), `npx tsc -p tsconfig.worker.json --noEmit` (0 errors), `npm test` (**8 test files, 63 passed tests** using mocked bindings/fetch only), and `npm run build` (client + worker bundles succeeded).
+## 7. Phase 5.1 — Closed (Backend Response Streaming)
+### Compatibility (docs + SDK types)
+- Official Gemma 4 model page: `stream: true` supported; `Ai.run(..., { stream: true })` → `Promise<ReadableStream>` (SSE).
+- Same input accepts `tools` / `tool_choice` with streaming.
+- Chunk formats handled: OpenAI-compatible `choices[0].delta` **and** native `{ response, tool_calls }`.
 
-## 9. Architectural Restrictions, Limitations & Next Task
-- **Key TS constraints:** `erasableSyntaxOnly: true` and `verbatimModuleSyntax: true` are active across all tsconfigs (avoid TS `enum` and parameter properties; use `import type`).
-- **Known limitations:** Official Air India policy RAG (`VECTORIZE` + `@cf/baai/bge-m3`) is not yet implemented (policy questions currently receive a polite non-fabrication disclaimer); flight search covers simulated one-way direct routes across 6 airports without bookings; quota is 50 inferences/day globally; remote D1 migration and production `AI_INFERENCE_ENABLED` remain intentionally unapplied.
-- **Next Task — Phase 4: Official Policy Ingestion & RAG Integration:** Build Cheerio ingestion/chunking pipeline, `@cf/baai/bge-m3` multilingual embeddings, Vectorize retrieval, and grounded citation answers in English and Hindi.
+### Protocol — `POST /api/chat/stream`
+- Same JSON body as `/api/chat` (`chatRequestSchema`).
+- Pre-flight failures (validation, inference disabled) remain **JSON** HTTP errors.
+- Success: `Content-Type: text/event-stream` via native Web Streams.
+- Each SSE frame: `data: {json}\n\n` with typed events:
+  - `status` — `started` | `routing` | `searching_flights` | `retrieving_policies` | `generating` | `resolving_sources`
+  - `text_delta` — client-safe text only
+  - `sources` — validated references only after grounding resolution
+  - `done` — `{ reply, sources?, inferencesUsed }`
+  - `error` — `{ code, message }` (quota, provider, cancel, etc.)
+
+### Streaming strategy
+- **Tool-routing turn** (`tool_choice: auto`): upstream streamed for cancelability + genuine chunk capture; client text withheld until the turn is confirmed text-only (tool args never leave the server). Text-only routing then replays model chunks through the sanitizer (delayed, not artificially tokenized).
+- **Final generation** after tools (`tool_choice: none`): live `text_delta` emission from genuine model chunks.
+- **Quota fallback** summaries: single deterministic `text_delta` (not model-streamed).
+- Same quota reservations, tools, prompts, bilingual system prompt, and grounding gate as non-streaming.
+- `POST /api/chat` preserved unchanged (`stream: false`).
+
+### Safety
+- `StreamTextSanitizer` holds back fragmented thought tags, bare `dom_thought`, and grounding trailers across chunk boundaries.
+- Raw tool arguments, reasoning markers, and grounding trailers never appear in SSE payloads.
+- Client disconnect cancels the SSE consumer and aborts upstream reads.
+- Offline defaults preserved (`AI_INFERENCE_ENABLED=false`); no deploy / re-ingest / remote inference in this phase.
+
+### Explicit limitations
+1. Live client token streaming applies primarily to **final** `tool_choice: none` generations; the routing turn cannot safely forward live deltas while tool-vs-text is unresolved.
+2. Workers AI may emit native **or** OpenAI-shaped SSE; both are parsed. Tool-call argument fragments are accumulated server-side only.
+3. Deterministic quota-fallback replies are not model streams.
+
+### 7.1 Phase 5.1.1 — Closed (Streaming Text Integrity)
+Live SSE validation had passed functionally, but `concat(text_delta) !== done.reply` in several cases:
+- Flight deltas kept `" journey"` / `" from"` while `done.reply` lost spaces (`journeyfrom`, `Iam`, `allflight`, `2.**Airline…`).
+- Insufficient RAG emitted a final `"\n\n"` delta that `done.reply` omitted.
+
+**Root cause**
+1. **Dual source of truth:** `finish()` recomputed `visibleReply` via `stripInternalReasoning(raw).trim()` (+ trailer strip) instead of using the already-emitted stream. `.trim()` and mismatch fallbacks made `done.reply` diverge from deltas.
+2. **`[[` holdback bug:** trailer detection used `lastIndexOf('[')` (second bracket of `[[`), so leading `\n\n` before the trailer was released as a `text_delta`, then removed from the recomputed `done.reply`.
+
+**Fix**
+- Canonical `done.reply` = accumulated emitted text only (`finish().visibleReply === concat(deltas)`).
+- Hold trailer from the start of `[[` (and preceding whitespace); never re-trim already-emitted prose.
+- Regression tests cover journey/from spaces, insufficient `\n\n`, markdown/Unicode splits, and route-level flight + insufficient RAG paths.
+- Client schema: `done.reply` no longer uses Zod `.trim()` so integrity checks stay exact.
+
+## 8. Provisioned Cloudflare Resources & Bindings
+Do **not** recreate/delete/remote-migrate without approval:
+- `AI`, `VECTORIZE` (`air-india-policies`), `DB` (`remote: false`).
+- Vars: `AI_INFERENCE_ENABLED: "false"`, `POLICY_RETRIEVAL_RERANK_ENABLED: "false"`, `DAILY_INFERENCE_LIMIT: "50"`.
+- Live RAG CLIs use `wrangler.rag-live.jsonc`.
+- **`npm run dev:ai`:** remote AI + Vectorize; D1 local; `AI_INFERENCE_ENABLED=true`; **`DAILY_INFERENCE_LIMIT=150`**.
+
+### Daily inference quota
+- Env var `DAILY_INFERENCE_LIMIT` (positive integer, clamped **1..500** via `parseDailyInferenceLimit`; invalid → **50**).
+- Production/offline default **50**; local `dev:ai` **150**.
+
+## 9. Key Files
+- `shared/chatSchema.ts` — `{ reply, sources? }` non-streaming contract.
+- `shared/chatStreamSchema.ts` — typed SSE event contract (shared by Worker + React).
+- `worker/routes/chat.ts` — `POST /api/chat` + `POST /api/chat/stream`.
+- `worker/services/llmStreamService.ts` — streaming orchestration (reuses tools/quota/grounding).
+- `worker/services/workersAiStream.ts` — Workers AI SSE parser (native + OpenAI shapes).
+- `worker/services/streamSanitize.ts` — incremental marker/trailer holdback; emitted text is canonical `done.reply`.
+- `worker/services/sseResponse.ts` — native Web Streams SSE response helper.
+- `src/services/sseParser.ts` — client SSE frame parser (fragmented frames + UTF-8 stream decode).
+- `src/services/apiChatService.ts` — React transport → `POST /api/chat/stream` via fetch + ReadableStream.
+- `src/services/chatController.ts` — progressive deltas, status phase, AbortController cancel/stop.
+- `src/components/ChatInput.tsx` — Stop button while a stream is in flight.
+- `src/components/KnowledgeBaseReferences.tsx` — references UI (streaming + non-streaming).
+
+## 10. Manual Commands
+### Offline
+```bash
+npm test && npm run lint && npx tsc -p tsconfig.worker.json --noEmit && npx tsc -p tsconfig.scripts.json --noEmit && npm run build
+```
+
+### Live UI streaming smoke (optional; requires approval / uses quota)
+```bash
+npm run dev:ai
+# Open the Vite app (VITE_CHAT_SERVICE_MODE=api). Send a message.
+# Confirm: status label → progressive assistant text (no fake typing delay) → sources panel when grounded.
+# Confirm Stop aborts the in-flight request and keeps the user turn for retry.
+```
+Do **not** reset D1 usage counters. Do **not** re-ingest or deploy without approval.
+
+## 11. Phase 5.1.1 — Live validation (closed)
+Operator live SSE check after integrity fix:
+- **340** `text_delta` events; concatenated deltas **exactly equal** `done.reply` (**1049** characters).
+- TTFT **16.129s**; delta arrival span **5.533s**; total **21.666s**.
+- **2** inferences; no internal marker leaks.
+- Offline at 5.1.1 close: **28** test files / **211** tests.
+**No counter reset / re-ingest / re-embed / deploy executed.**
+
+## 12. Phase 5.2 — Closed offline (Frontend Streaming & Cancellation)
+### Behaviour
+- API chat mode uses `POST /api/chat/stream` (`Accept: text/event-stream`).
+- Client parses SSE with `TextDecoder({ stream: true })` so UTF-8 and frames split across chunks stay correct.
+- Unknown SSE event types are ignored (forward compatible); `concat(text_delta)` must equal `done.reply` or the client rejects as `INVALID_RESPONSE`.
+- Controller appends an assistant bubble on the first delta and grows it as tokens arrive (no artificial typing delay).
+- Status phases drive the typing indicator until the first delta (helps during long TTFT).
+- Stop / clear / dispose abort the fetch; partial assistant text is discarded; the user turn remains for retry.
+- Mock mode still returns a single full reply (controller falls back when no deltas arrive).
+
+### Verified offline results (Phase 5.2)
+`lint` 0 · worker/scripts `tsc` 0 · **30** test files / **224** tests · `build` ok.  
+**No remote inference / counter reset / re-ingest / re-embed / deploy executed.**
+
+## 13. Next
+Phase 5.3+ (claim-level `verified_citation`, further UX polish) only if requested.

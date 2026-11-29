@@ -1,6 +1,5 @@
 import {
   chatRequestSchema,
-  chatResponseSchema,
   languageSchema,
   MAX_COMBINED_INPUT_LENGTH,
   MAX_HISTORY_MESSAGE_LENGTH,
@@ -9,12 +8,24 @@ import {
   type ChatHistoryMessage,
   type ChatRequest as ApiChatRequest,
   type ChatResponse as ApiChatResponse,
+  type ChatSource,
 } from '../../shared/chatSchema'
+import {
+  chatStreamEventSchema,
+  type ChatStreamErrorCode,
+  type ChatStreamStatusPhase,
+} from '../../shared/chatStreamSchema'
 import type { ChatErrorCode, ChatRequest } from '../types/chat'
-import type { ChatService } from './chatService'
+import type { ChatService, ChatStreamHandlers } from './chatService'
+import { parseSseJsonStream } from './sseParser'
 
+/** Legacy non-streaming endpoint (kept for reference / optional callers). */
 export const CHAT_API_ENDPOINT = '/api/chat'
+/** Phase 5.2 — primary chat transport for the React UI. */
+export const CHAT_STREAM_API_ENDPOINT = '/api/chat/stream'
 export const DEFAULT_CHAT_TIMEOUT_MS = 45_000
+/** Streaming turns include tool routing + TTFT; allow a longer wall clock. */
+export const DEFAULT_CHAT_STREAM_TIMEOUT_MS = 90_000
 
 export class ChatClientError extends Error {
   readonly code: ChatErrorCode
@@ -63,6 +74,26 @@ function mapStatusToErrorCode(status: number): ChatErrorCode {
     return 'TIMEOUT'
   }
   return 'UNEXPECTED_ERROR'
+}
+
+export function mapStreamErrorCode(code: ChatStreamErrorCode): ChatErrorCode {
+  switch (code) {
+    case 'VALIDATION_ERROR':
+      return 'INVALID_INPUT'
+    case 'DAILY_LIMIT_EXCEEDED':
+    case 'PROVIDER_QUOTA_EXCEEDED':
+      return 'QUOTA_EXCEEDED'
+    case 'INFERENCE_DISABLED':
+    case 'QUOTA_SERVICE_UNAVAILABLE':
+    case 'PROVIDER_UNAVAILABLE':
+      return 'SERVICE_UNAVAILABLE'
+    case 'INVALID_UPSTREAM_RESPONSE':
+      return 'INVALID_RESPONSE'
+    case 'CANCELLED':
+    case 'INTERNAL_ERROR':
+    default:
+      return 'UNEXPECTED_ERROR'
+  }
 }
 
 /**
@@ -158,6 +189,96 @@ export function buildChatApiPayload(request: ChatRequest): ApiChatRequest {
   return validatedPayload.data
 }
 
+function isEventStreamContentType(value: string | null): boolean {
+  return typeof value === 'string' && /^text\/event-stream\b/i.test(value)
+}
+
+/**
+ * Consume a typed chat SSE body. Unknown event `type` values are ignored
+ * (forward compatibility). Known malformed payloads raise INVALID_RESPONSE.
+ */
+export async function consumeChatSseStream(
+  body: ReadableStream<Uint8Array>,
+  handlers: ChatStreamHandlers = {},
+  signal?: AbortSignal,
+): Promise<ApiChatResponse> {
+  let accumulated = ''
+  let sources: ChatSource[] | undefined
+  let doneReply: string | null = null
+  let doneSources: ChatSource[] | undefined
+  let sawDone = false
+
+  try {
+    for await (const raw of parseSseJsonStream(body, { signal })) {
+      if (signal?.aborted) {
+        throw createAbortError()
+      }
+
+      const parsed = chatStreamEventSchema.safeParse(raw)
+      if (!parsed.success) {
+        if (
+          raw !== null &&
+          typeof raw === 'object' &&
+          'type' in raw &&
+          typeof (raw as { type: unknown }).type === 'string'
+        ) {
+          // Forward-compatible: ignore unknown event types.
+          continue
+        }
+        throw new ChatClientError('INVALID_RESPONSE', 'Malformed SSE event from chat stream.')
+      }
+
+      const event = parsed.data
+      switch (event.type) {
+        case 'status':
+          handlers.onStatus?.(event.phase as ChatStreamStatusPhase)
+          break
+        case 'text_delta':
+          accumulated += event.text
+          handlers.onTextDelta?.(event.text)
+          break
+        case 'sources':
+          sources = event.sources
+          handlers.onSources?.(event.sources)
+          break
+        case 'done':
+          sawDone = true
+          doneReply = event.reply
+          doneSources = event.sources
+          break
+        case 'error': {
+          if (event.code === 'CANCELLED') {
+            throw createAbortError()
+          }
+          const code = mapStreamErrorCode(event.code)
+          throw new ChatClientError(code, event.message)
+        }
+      }
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new ChatClientError('INVALID_RESPONSE', 'Malformed SSE JSON from chat stream.')
+    }
+    throw error
+  }
+
+  if (!sawDone || doneReply === null) {
+    throw new ChatClientError('INVALID_RESPONSE', 'Chat stream ended without a done event.')
+  }
+
+  if (accumulated !== doneReply) {
+    throw new ChatClientError(
+      'INVALID_RESPONSE',
+      'Stream text integrity check failed (deltas do not match done.reply).',
+    )
+  }
+
+  const finalSources = doneSources ?? sources
+  return finalSources && finalSources.length > 0
+    ? { reply: doneReply, sources: finalSources }
+    : { reply: doneReply }
+}
+
 export interface ApiChatServiceOptions {
   fetchImpl?: typeof fetch
   timeoutMs?: number
@@ -166,11 +287,15 @@ export interface ApiChatServiceOptions {
 
 export function createApiChatService({
   fetchImpl = globalThis.fetch,
-  timeoutMs = DEFAULT_CHAT_TIMEOUT_MS,
-  endpoint = CHAT_API_ENDPOINT,
+  timeoutMs = DEFAULT_CHAT_STREAM_TIMEOUT_MS,
+  endpoint = CHAT_STREAM_API_ENDPOINT,
 }: ApiChatServiceOptions = {}): ChatService {
   return {
-    async sendMessage(request: ChatRequest, signal?: AbortSignal): Promise<ApiChatResponse> {
+    async sendMessage(
+      request: ChatRequest,
+      signal?: AbortSignal,
+      handlers: ChatStreamHandlers = {},
+    ): Promise<ApiChatResponse> {
       if (signal?.aborted) {
         throw createAbortError()
       }
@@ -197,7 +322,7 @@ export function createApiChatService({
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Accept: 'application/json',
+              Accept: 'text/event-stream',
             },
             body: JSON.stringify(payload),
             signal: requestController.signal,
@@ -215,6 +340,7 @@ export function createApiChatService({
           throw new ChatClientError('NETWORK_ERROR', 'Network failure while contacting chat API.')
         }
 
+        // Pre-flight failures remain JSON (same contract as Phase 5.1).
         if (!response.ok) {
           const errorCode = mapStatusToErrorCode(response.status)
           throw new ChatClientError(
@@ -224,28 +350,31 @@ export function createApiChatService({
           )
         }
 
-        let rawResponse: unknown
+        if (!isEventStreamContentType(response.headers.get('Content-Type'))) {
+          throw new ChatClientError(
+            'INVALID_RESPONSE',
+            'Expected text/event-stream from chat stream API.',
+          )
+        }
+
+        if (!response.body) {
+          throw new ChatClientError('INVALID_RESPONSE', 'Chat stream response had no body.')
+        }
+
         try {
-          rawResponse = await response.json()
+          return await consumeChatSseStream(response.body, handlers, requestController.signal)
         } catch (error) {
           if (signal?.aborted) {
             throw createAbortError()
           }
           if (didTimeout) {
-            throw new ChatClientError('TIMEOUT', 'Chat request timed out while reading response.')
+            throw new ChatClientError('TIMEOUT', 'Chat request timed out while reading stream.')
           }
-          if (isAbortError(error)) {
+          if (isAbortError(error) || error instanceof ChatClientError) {
             throw error
           }
-          throw new ChatClientError('INVALID_RESPONSE', 'Malformed JSON response from chat API.')
+          throw new ChatClientError('INVALID_RESPONSE', 'Failed while reading chat stream.')
         }
-
-        const parsedResponse = chatResponseSchema.safeParse(rawResponse)
-        if (!parsedResponse.success) {
-          throw new ChatClientError('INVALID_RESPONSE', 'Invalid response payload from chat API.')
-        }
-
-        return parsedResponse.data
       } finally {
         clearTimeout(timeoutId)
         signal?.removeEventListener('abort', handleCallerAbort)

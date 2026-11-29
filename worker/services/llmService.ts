@@ -1,26 +1,43 @@
 import { z } from 'zod'
-import type { ChatLanguage, ChatRequest } from '../../shared/chatSchema'
+import type { ChatLanguage, ChatRequest, ChatSource } from '../../shared/chatSchema'
 import { buildSystemPrompt } from '../prompts/systemPrompt'
 import {
-  executeAllowlistedToolCall,
-  FLIGHT_TOOLS,
-  formatDeterministicFlightSummary,
+  CHAT_TOOLS,
+  executeChatToolCall,
   ToolValidationError,
-  validateSingleToolCall,
-} from '../tools/flightTools'
+  validateSingleChatToolCall,
+} from '../tools/chatTools'
+import { formatDeterministicFlightSummary } from '../tools/flightTools'
+import { formatDeterministicPolicySummary, type PolicyToolExecutor } from '../tools/policyTools'
+import {
+  parseAndStripGroundingStatus,
+  resolvePolicyChatSources,
+} from './groundingStatus'
 import { mockFlightProvider, type FlightProvider } from './flightProvider'
 import { UsageQuotaError } from './usageService'
 
 export const GEMMA_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it' as const
 
-export const GEMMA_GENERATION_CONFIG = {
+/** Shared Gemma sampling knobs (stream flag set per call site). */
+export const GEMMA_GENERATION_BASE = {
   max_completion_tokens: 512,
   temperature: 0.3,
-  stream: false,
   n: 1,
   chat_template_kwargs: {
     enable_thinking: false,
   },
+} as const
+
+/** Non-streaming generation config used by POST /api/chat. */
+export const GEMMA_GENERATION_CONFIG = {
+  ...GEMMA_GENERATION_BASE,
+  stream: false,
+} as const
+
+/** Streaming generation config used by POST /api/chat/stream. */
+export const GEMMA_STREAM_GENERATION_CONFIG = {
+  ...GEMMA_GENERATION_BASE,
+  stream: true,
 } as const
 
 export type GemmaMessages = Ai_Cf_Google_Gemma_4_26B_A4B_It_Input['messages']
@@ -66,8 +83,13 @@ const gemmaCompletionSchema = z.object({
 
 type ParsedCompletion = z.infer<typeof gemmaCompletionSchema>
 
-const CLOSED_THOUGHT_TAG_PATTERN = /<(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:thought|thinking)>/gi
-const UNCLOSED_THOUGHT_TAG_PATTERN = /<(?:thought|thinking)\b[^>]*>[\s\S]*$/i
+/** XML-like closed thought / reasoning blocks (including leaked variants such as dom_thought). */
+const CLOSED_THOUGHT_TAG_PATTERN =
+  /<(?:\/)?(?:dom_)?(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:dom_)?(?:thought|thinking)>/gi
+/** Unclosed thought / reasoning open tags through end of string. */
+const UNCLOSED_THOUGHT_TAG_PATTERN = /<(?:\/)?(?:dom_)?(?:thought|thinking)\b[^>]*>[\s\S]*$/i
+/** Bare leaked markers that are not valid prose (keep word-boundary safe). */
+const BARE_LEAKED_MARKER_PATTERN = /(?:^|\s)(?:\/)?dom_thought(?:\s|$)/gi
 const QUOTA_ERROR_PATTERN =
   /\b(429|quota|rate[\s_-]*limit|too many requests|neurons|capacity exceeded|3036|4006)\b/i
 
@@ -89,10 +111,18 @@ export function buildModelMessages(
   ]
 }
 
+/**
+ * Remove leaked model reasoning markers without damaging legitimate prose.
+ * Handles `<thought>`, `<thinking>`, `<dom_thought>`, and bare `dom_thought` tokens.
+ */
 export function stripInternalReasoning(rawContent: string): string {
   return rawContent
-    .replace(CLOSED_THOUGHT_TAG_PATTERN, '')
-    .replace(UNCLOSED_THOUGHT_TAG_PATTERN, '')
+    .replace(CLOSED_THOUGHT_TAG_PATTERN, ' ')
+    .replace(UNCLOSED_THOUGHT_TAG_PATTERN, ' ')
+    .replace(BARE_LEAKED_MARKER_PATTERN, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
     .trim()
 }
 
@@ -199,13 +229,19 @@ export interface GenerateReplyParams {
   messages: GemmaMessages
   language: ChatLanguage
   flightProvider?: FlightProvider
+  /** Executes lookupAirlinePolicies (includes embedding quota reservation inside). */
+  policyToolExecutor?: PolicyToolExecutor
   reserveQuota?: () => Promise<unknown>
 }
 
 export interface GenerateReplyResult {
   reply: string
-  inferencesUsed: 1 | 2
+  /** Server-derived knowledge-base references (omit when not applicable). */
+  sources?: ChatSource[]
+  /** Total daily-quota units reserved (Gemma + query embeddings). */
+  inferencesUsed: number
   toolExecuted: boolean
+  toolName?: 'searchFlights' | 'lookupAirlinePolicies'
   usedQuotaFallback?: boolean
 }
 
@@ -218,13 +254,15 @@ export async function generateChatReply(
   }
 
   const flightProvider = params.flightProvider ?? mockFlightProvider
+  let inferencesUsed = 0
 
   // Inference #1: reserve quota independently before invoking Workers AI.
   await params.reserveQuota?.()
+  inferencesUsed += 1
 
   const firstInput: Ai_Cf_Google_Gemma_4_26B_A4B_It_Input = {
     messages: params.messages,
-    tools: FLIGHT_TOOLS,
+    tools: CHAT_TOOLS,
     tool_choice: 'auto',
     parallel_tool_calls: false,
     ...GEMMA_GENERATION_CONFIG,
@@ -252,15 +290,14 @@ export async function generateChatReply(
     const directReply = extractRequiredTextReply(firstCompletion, params.language, 1)
     return {
       reply: directReply,
-      inferencesUsed: 1,
+      inferencesUsed,
       toolExecuted: false,
     }
   }
 
-  // Validate single allowlisted searchFlights tool call and its Zod arguments.
   let validatedToolCall
   try {
-    validatedToolCall = validateSingleToolCall(rawToolCalls)
+    validatedToolCall = validateSingleChatToolCall(rawToolCalls)
   } catch (error) {
     if (error instanceof ToolValidationError) {
       console.error(
@@ -276,40 +313,82 @@ export async function generateChatReply(
     throw error
   }
 
-  // Execute at most one allowlisted tool call per request.
-  let toolResult
+  let executed
   try {
-    toolResult = await executeAllowlistedToolCall(validatedToolCall, flightProvider)
-  } catch {
-    throw new LlmServiceError('PROVIDER_UNAVAILABLE', 'Flight search service failed.')
+    executed = await executeChatToolCall(validatedToolCall, {
+      flightProvider,
+      policyToolExecutor: params.policyToolExecutor,
+    })
+  } catch (error) {
+    if (error instanceof UsageQuotaError) {
+      // Embedding quota exhausted after Gemma #1 — surface as HTTP 429 via the route.
+      throw error
+    }
+    if (error instanceof ToolValidationError) {
+      throw new LlmServiceError('INVALID_UPSTREAM_RESPONSE', 'Invalid model tool call.')
+    }
+    throw new LlmServiceError(
+      'PROVIDER_UNAVAILABLE',
+      validatedToolCall.kind === 'policy'
+        ? 'Policy retrieval service failed.'
+        : 'Flight search service failed.',
+    )
   }
 
-  console.info(
-    JSON.stringify({
-      event: 'tool_search_flights_executed',
-      ok: toolResult.ok,
-      status: toolResult.ok ? toolResult.status : toolResult.errorCode,
-      flightCount: toolResult.flights.length,
-    }),
-  )
+  // Policy retrieval reserves its own embedding quota inside the executor (successful path).
+  if (executed.kind === 'policy') {
+    inferencesUsed += 1
+    console.info(
+      JSON.stringify({
+        event: 'tool_lookup_airline_policies_executed',
+        status: executed.policyResult.status,
+        passageCount: executed.policyResult.passages.length,
+        rerankEnabled: executed.policyResult.rerankEnabled,
+      }),
+    )
+  } else {
+    console.info(
+      JSON.stringify({
+        event: 'tool_search_flights_executed',
+        ok: executed.flightResult.ok,
+        status: executed.flightResult.ok
+          ? executed.flightResult.status
+          : executed.flightResult.errorCode,
+        flightCount: executed.flightResult.flights.length,
+      }),
+    )
+  }
 
-  // Inference #2: reserve quota independently at the per-inference boundary.
-  // If daily quota is exhausted right after verified tool execution, return a concise
+  // Final Gemma inference: reserve quota independently at the per-inference boundary.
+  // If daily quota is exhausted after a verified tool execution, return a concise
   // deterministic localized summary without making a second AI.run call.
   try {
     await params.reserveQuota?.()
+    inferencesUsed += 1
   } catch (error) {
     if (error instanceof UsageQuotaError && error.code === 'DAILY_LIMIT_EXCEEDED') {
       console.warn(
         JSON.stringify({
           event: 'llm_second_inference_quota_fallback',
           language: params.language,
+          tool: validatedToolCall.kind,
         }),
       )
+      if (executed.kind === 'flight') {
+        return {
+          reply: formatDeterministicFlightSummary(executed.flightResult, params.language),
+          inferencesUsed,
+          toolExecuted: true,
+          toolName: 'searchFlights',
+          usedQuotaFallback: true,
+        }
+      }
+      // Quota fallback has no model grounding trailer — fail closed (omit sources).
       return {
-        reply: formatDeterministicFlightSummary(toolResult, params.language),
-        inferencesUsed: 1,
+        reply: formatDeterministicPolicySummary(executed.policyResult, params.language),
+        inferencesUsed,
         toolExecuted: true,
+        toolName: 'lookupAirlinePolicies',
         usedQuotaFallback: true,
       }
     }
@@ -340,13 +419,13 @@ export async function generateChatReply(
   const toolResultMessage: GemmaMessageParam = {
     role: 'tool',
     tool_call_id: validatedToolCall.id,
-    content: JSON.stringify(toolResult),
+    content: executed.toolResultJson,
   }
 
-  // Disable further tool calls during final response generation (max 2 inferences total).
+  // Disable further tool calls during final response generation.
   const secondInput: Ai_Cf_Google_Gemma_4_26B_A4B_It_Input = {
     messages: [...params.messages, assistantToolCallMessage, toolResultMessage],
-    tools: FLIGHT_TOOLS,
+    tools: CHAT_TOOLS,
     tool_choice: 'none',
     parallel_tool_calls: false,
     ...GEMMA_GENERATION_CONFIG,
@@ -373,9 +452,39 @@ export async function generateChatReply(
   }
 
   const finalReply = extractRequiredTextReply(secondCompletion, params.language, 2)
+
+  if (executed.kind !== 'policy') {
+    return {
+      reply: finalReply,
+      inferencesUsed,
+      toolExecuted: true,
+      toolName: 'searchFlights',
+    }
+  }
+
+  // Retrieval success ≠ sufficient evidence. Attach sources only when the same
+  // generation call explicitly marks grounding as supported.
+  const { reply, groundingStatus } = parseAndStripGroundingStatus(finalReply)
+  const sources = resolvePolicyChatSources({
+    policyResult: executed.policyResult,
+    groundingStatus,
+  })
+
+  console.info(
+    JSON.stringify({
+      event: 'policy_grounding_resolved',
+      retrievalStatus: executed.policyResult.status,
+      passageCount: executed.policyResult.passages.length,
+      groundingStatus,
+      sourcesAttached: Boolean(sources?.length),
+    }),
+  )
+
   return {
-    reply: finalReply,
-    inferencesUsed: 2,
+    reply,
+    sources,
+    inferencesUsed,
     toolExecuted: true,
+    toolName: 'lookupAirlinePolicies',
   }
 }

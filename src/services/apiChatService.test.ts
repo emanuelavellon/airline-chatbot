@@ -6,9 +6,10 @@ import {
   MAX_USER_MESSAGE_LENGTH,
 } from '../../shared/chatSchema'
 import type { ChatRequest } from '../types/chat'
+import type { ChatStreamEvent } from '../../shared/chatStreamSchema'
 import {
   buildChatApiPayload,
-  CHAT_API_ENDPOINT,
+  CHAT_STREAM_API_ENDPOINT,
   ChatClientError,
   createApiChatService,
   isAbortError,
@@ -18,6 +19,17 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function encodeSse(events: ChatStreamEvent[]): string {
+  return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
+}
+
+function streamResponse(events: ChatStreamEvent[]): Response {
+  return new Response(encodeSse(events), {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
   })
 }
 
@@ -153,10 +165,17 @@ describe('buildChatApiPayload', () => {
   })
 })
 
-describe('createApiChatService (mocked fetch)', () => {
-  it('sends POST /api/chat with validated payload and returns normalized reply', async () => {
+describe('createApiChatService (mocked fetch / SSE)', () => {
+  it('sends POST /api/chat/stream with validated payload and returns done.reply', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
-      jsonResponse({ reply: '  **Namaste!** How can I assist you today?  ' }),
+      streamResponse([
+        { type: 'text_delta', text: '**Namaste!** How can I assist you today?' },
+        {
+          type: 'done',
+          reply: '**Namaste!** How can I assist you today?',
+          inferencesUsed: 1,
+        },
+      ]),
     )
     const service = createApiChatService({ fetchImpl: fetchMock })
 
@@ -173,11 +192,11 @@ describe('createApiChatService (mocked fetch)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(CHAT_API_ENDPOINT)
+    expect(url).toBe(CHAT_STREAM_API_ENDPOINT)
     expect(init?.method).toBe('POST')
     expect(init?.headers).toMatchObject({
       'Content-Type': 'application/json',
-      Accept: 'application/json',
+      Accept: 'text/event-stream',
     })
     expect(JSON.parse(init?.body as string)).toEqual({
       message: 'What can you help me with?',
@@ -228,13 +247,61 @@ describe('createApiChatService (mocked fetch)', () => {
     expect(disabledFetch).toHaveBeenCalledTimes(1)
   })
 
-  it('rejects HTTP 502, malformed JSON, empty reply, and unexpected fields as INVALID_RESPONSE', async () => {
+  it('accepts optional structured sources from the stream', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      streamResponse([
+        { type: 'text_delta', text: 'Cabin baggage is limited to 7 kg in economy.' },
+        {
+          type: 'sources',
+          sources: [
+            {
+              id: 'baggage:cabin:0',
+              title: 'Cabin Baggage',
+              url: 'https://www.airindia.com/in/en/book/baggage.html',
+              category: 'baggage',
+              kind: 'retrieved_reference',
+            },
+          ],
+        },
+        {
+          type: 'done',
+          reply: 'Cabin baggage is limited to 7 kg in economy.',
+          inferencesUsed: 3,
+          sources: [
+            {
+              id: 'baggage:cabin:0',
+              title: 'Cabin Baggage',
+              url: 'https://www.airindia.com/in/en/book/baggage.html',
+              category: 'baggage',
+              kind: 'retrieved_reference',
+            },
+          ],
+        },
+      ]),
+    )
+    const service = createApiChatService({ fetchImpl: fetchMock })
+    const result = await service.sendMessage({
+      language: 'en',
+      messages: [{ role: 'user', content: 'Cabin baggage allowance?' }],
+    })
+    expect(result.sources).toHaveLength(1)
+    expect(result.sources?.[0]?.kind).toBe('retrieved_reference')
+  })
+
+  it('rejects HTTP 502 and non-SSE / incomplete streams as INVALID_RESPONSE', async () => {
     const badResponses: Array<() => Response> = [
       () => jsonResponse({ error: 'Received an invalid response from the AI service.' }, 502),
       () => new Response('<html>Bad Gateway</html>', { status: 200 }),
-      () => jsonResponse({}),
-      () => jsonResponse({ reply: '   ' }),
-      () => jsonResponse({ reply: 'Valid text', extra: 'unexpected' }),
+      () =>
+        new Response(JSON.stringify({ reply: 'Not a stream' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      () =>
+        new Response(encodeSse([{ type: 'text_delta', text: 'orphan' }]), {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
     ]
 
     for (const buildResponse of badResponses) {

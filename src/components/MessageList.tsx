@@ -1,31 +1,41 @@
 import { CircleExclamationPoint, RotateCcw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import type { ChatStreamStatusPhase } from '../../shared/chatStreamSchema'
 import type { Translations } from '../i18n/translations'
-import type { ChatErrorCode, ChatMessage } from '../types/chat'
+import type { ChatErrorCode, ChatMessage, Language } from '../types/chat'
 import { MessageBubble } from './MessageBubble'
 import { TypingIndicator } from './TypingIndicator'
 
 interface MessageListProps {
   messages: ChatMessage[]
   isLoading: boolean
+  streamPhase: ChatStreamStatusPhase | null
+  isStreamingAssistant: boolean
   hasError: boolean
   errorCode: ChatErrorCode | null
   canRetry: boolean
   onRetry: () => void
+  language: Language
   t: Translations
 }
 
 export function MessageList({
   messages,
   isLoading,
+  streamPhase,
+  isStreamingAssistant,
   hasError,
   errorCode,
   canRetry,
   onRetry,
+  language,
   t,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const errorText = errorCode ? t.errors[errorCode] : t.errorMessage
+  const showTyping = isLoading && !isStreamingAssistant
+  const statusLabel =
+    streamPhase !== null ? t.streamStatus[streamPhase] : t.thinking
 
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -33,7 +43,7 @@ export function MessageList({
       behavior: prefersReducedMotion ? 'auto' : 'smooth',
       block: 'end',
     })
-  }, [messages, isLoading, hasError])
+  }, [messages, isLoading, hasError, streamPhase])
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
@@ -44,11 +54,18 @@ export function MessageList({
             message={message}
             userLabel={t.userMessageLabel}
             assistantLabel={t.assistantMessageLabel}
+            language={language}
+            knowledgeBaseCopy={{
+              title: t.knowledgeBaseReferencesTitle,
+              indexedNotice: t.knowledgeBaseIndexedNotice,
+              referenceKindLabel: t.knowledgeBaseReferenceKind,
+              openSource: t.knowledgeBaseOpenSource,
+            }}
           />
         ))}
       </div>
 
-      {isLoading && <TypingIndicator label={t.thinking} />}
+      {showTyping && <TypingIndicator label={statusLabel} />}
 
       {hasError && !isLoading && (
         <div

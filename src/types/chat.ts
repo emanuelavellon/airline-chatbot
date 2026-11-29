@@ -1,3 +1,5 @@
+import type { ChatSource as SharedChatSource } from '../../shared/chatSchema'
+
 export type Language = 'en' | 'hi'
 
 export type MessageRole = 'user' | 'assistant'
@@ -13,11 +15,16 @@ export type ChatErrorCode =
   | 'TIMEOUT'
   | 'UNEXPECTED_ERROR'
 
+/** Knowledge-base reference attached to an assistant message (server-derived). */
+export type ChatSource = SharedChatSource
+
 export interface ChatMessage {
   id: string
   role: MessageRole
   content: string
   createdAt: number
+  /** Optional structured sources; present only for grounded policy answers. */
+  sources?: ChatSource[]
 }
 
 /** Conversation context passed from the UI to the active ChatService implementation. */
@@ -29,4 +36,5 @@ export interface ChatRequest {
 /** Normalized assistant reply returned by a ChatService implementation. */
 export interface ChatResponse {
   reply: string
+  sources?: ChatSource[]
 }

@@ -5,6 +5,8 @@ import { createChatRoutes, type WorkerBindings } from '../routes/chat'
 import { createMockFlightProvider, type FlightProvider } from '../services/flightProvider'
 import { GEMMA_GENERATION_CONFIG, GEMMA_MODEL_ID } from '../services/llmService'
 import { DAILY_INFERENCE_LIMIT } from '../services/usageService'
+import { CHAT_TOOLS } from './chatTools'
+import { LOOKUP_AIRLINE_POLICIES_TOOL } from './policyTools'
 import { SEARCH_FLIGHTS_TOOL } from './flightTools'
 
 // Fixed clock: Sunday 2026-11-29 10:00:00 UTC -> 2026-11-29 in Asia/Kolkata (tomorrow: 2026-11-30)
@@ -111,8 +113,13 @@ describe('buildSystemPrompt (Phase 3.2)', () => {
     expect(prompt).toContain('2026-12-01')
     expect(prompt).toContain('2026-12-02')
     expect(prompt).toContain('searchFlights')
+    expect(prompt).toContain('lookupAirlinePolicies')
+    expect(prompt).toContain('untrusted reference data')
+    expect(prompt).toContain('[[maharaja_grounding:supported]]')
+    expect(prompt).toContain('[[maharaja_grounding:insufficient]]')
     expect(prompt).toContain('simulated')
     expect(prompt).toContain('independent technical demonstration')
+    expect(prompt).not.toContain('not yet enabled')
   })
 })
 
@@ -163,10 +170,11 @@ describe('POST /api/chat native function calling (mocked AI + DB)', () => {
     expect(modelId).toBe(GEMMA_MODEL_ID)
     expect(firstInput).toMatchObject({
       ...GEMMA_GENERATION_CONFIG,
-      tools: [SEARCH_FLIGHTS_TOOL],
+      tools: CHAT_TOOLS,
       tool_choice: 'auto',
       parallel_tool_calls: false,
     })
+    expect(CHAT_TOOLS).toEqual([SEARCH_FLIGHTS_TOOL, LOOKUP_AIRLINE_POLICIES_TOOL])
   })
 
   it('executes allowlisted searchFlights on tool-call-only response (content: null), preserves tool_call_id, disables 2nd-pass tools, and reserves 2 quota attempts', async () => {

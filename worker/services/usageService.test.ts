@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   DAILY_INFERENCE_LIMIT,
+  DEV_AI_DAILY_INFERENCE_LIMIT,
+  MAX_DAILY_INFERENCE_LIMIT,
+  MIN_DAILY_INFERENCE_LIMIT,
   getUtcUsageDate,
+  parseDailyInferenceLimit,
   reserveDailyInferenceAttempt,
   UsageQuotaError,
 } from './usageService'
@@ -38,6 +42,30 @@ function createSimulatedD1(initialCounts: Record<string, number> = {}) {
 
   return { db, counts, capturedQueries }
 }
+
+describe('parseDailyInferenceLimit', () => {
+  it('accepts bounded positive integers and string digits', () => {
+    expect(parseDailyInferenceLimit(50)).toBe(50)
+    expect(parseDailyInferenceLimit(150)).toBe(DEV_AI_DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('150')).toBe(150)
+    expect(parseDailyInferenceLimit(' 75 ')).toBe(75)
+    expect(parseDailyInferenceLimit(MIN_DAILY_INFERENCE_LIMIT)).toBe(1)
+    expect(parseDailyInferenceLimit(MAX_DAILY_INFERENCE_LIMIT)).toBe(500)
+  })
+
+  it('falls back to the production default for invalid or out-of-bounds values', () => {
+    expect(parseDailyInferenceLimit(undefined)).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit(null)).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('')).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('abc')).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('50.5')).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('-10')).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('0')).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit(0)).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit(MAX_DAILY_INFERENCE_LIMIT + 1)).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit('1000')).toBe(DAILY_INFERENCE_LIMIT)
+  })
+})
 
 describe('usageService (mocked D1 unit tests)', () => {
   it('computes UTC-based usage dates across timezone boundaries', () => {
@@ -139,5 +167,49 @@ describe('usageService (mocked D1 unit tests)', () => {
     })
 
     errorSpy.mockRestore()
+  })
+
+  it('respects a configured dailyLimit (e.g. dev:ai 150) without resetting existing counters', async () => {
+    const { db, counts, capturedQueries } = createSimulatedD1({ '2026-11-29': 44 })
+    const fixedNow = new Date('2026-11-29T12:00:00.000Z')
+
+    const reservation = await reserveDailyInferenceAttempt(db, {
+      now: fixedNow,
+      dailyLimit: DEV_AI_DAILY_INFERENCE_LIMIT,
+    })
+    expect(reservation).toEqual({
+      usageDate: '2026-11-29',
+      attemptCount: 45,
+      dailyLimit: 150,
+    })
+    expect(counts.get('2026-11-29')).toBe(45)
+    expect(capturedQueries.at(-1)?.params[2]).toBe(150)
+
+    // Existing counter continues under the higher ceiling (no reset).
+    for (let count = 46; count <= 150; count += 1) {
+      const next = await reserveDailyInferenceAttempt(db, {
+        now: fixedNow,
+        dailyLimit: 150,
+      })
+      expect(next.attemptCount).toBe(count)
+    }
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await expect(
+      reserveDailyInferenceAttempt(db, { now: fixedNow, dailyLimit: 150 }),
+    ).rejects.toMatchObject({ code: 'DAILY_LIMIT_EXCEEDED' })
+    warnSpy.mockRestore()
+  })
+
+  it('falls back to the default limit when an invalid dailyLimit option is provided', async () => {
+    const { db, capturedQueries } = createSimulatedD1()
+    const fixedNow = new Date('2026-11-29T12:00:00.000Z')
+
+    const reservation = await reserveDailyInferenceAttempt(db, {
+      now: fixedNow,
+      dailyLimit: 0,
+    })
+    expect(reservation.dailyLimit).toBe(DAILY_INFERENCE_LIMIT)
+    expect(capturedQueries[0]?.params[2]).toBe(50)
   })
 })

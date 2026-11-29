@@ -1,3 +1,4 @@
+import type { ChatStreamStatusPhase } from '../../shared/chatStreamSchema'
 import type { ChatErrorCode, ChatServiceMode, Language } from '../types/chat'
 
 export interface Translations {
@@ -18,7 +19,9 @@ export interface Translations {
   inputLabel: string
   inputHint: string
   send: string
+  stop: string
   thinking: string
+  streamStatus: Record<ChatStreamStatusPhase, string>
   userMessageLabel: string
   assistantMessageLabel: string
   errorMessage: string
@@ -26,6 +29,10 @@ export interface Translations {
   retry: string
   skipToInput: string
   charactersLeft: (count: number) => string
+  knowledgeBaseReferencesTitle: string
+  knowledgeBaseIndexedNotice: string
+  knowledgeBaseReferenceKind: string
+  knowledgeBaseOpenSource: string
 }
 
 export const LANGUAGE_NAMES: Record<Language, string> = {
@@ -55,7 +62,16 @@ export const translations: Record<Language, Translations> = {
     inputLabel: 'Your message',
     inputHint: 'Enter to send · Shift + Enter for a new line',
     send: 'Send message',
+    stop: 'Stop generating',
     thinking: 'Maharaja is thinking…',
+    streamStatus: {
+      started: 'Starting…',
+      routing: 'Understanding your question…',
+      searching_flights: 'Searching simulated flights…',
+      retrieving_policies: 'Retrieving official policy excerpts…',
+      generating: 'Writing a reply…',
+      resolving_sources: 'Preparing knowledge base references…',
+    },
     userMessageLabel: 'You said',
     assistantMessageLabel: 'Maharaja said',
     errorMessage: 'Something went wrong while getting a reply.',
@@ -73,6 +89,11 @@ export const translations: Record<Language, Translations> = {
     retry: 'Try again',
     skipToInput: 'Skip to message input',
     charactersLeft: (count) => `${count} characters left`,
+    knowledgeBaseReferencesTitle: 'Knowledge base references',
+    knowledgeBaseIndexedNotice:
+      'These links come from previously indexed official documents in the demo knowledge base — not from live web browsing.',
+    knowledgeBaseReferenceKind: 'Retrieved reference',
+    knowledgeBaseOpenSource: 'Open official source',
   },
   hi: {
     demoBadge: 'स्वतंत्र डेमो · Air India की आधिकारिक सेवा नहीं',
@@ -95,7 +116,16 @@ export const translations: Record<Language, Translations> = {
     inputLabel: 'आपका संदेश',
     inputHint: 'भेजने के लिए Enter · नई पंक्ति के लिए Shift + Enter',
     send: 'संदेश भेजें',
+    stop: 'उत्पन्न करना रोकें',
     thinking: 'Maharaja सोच रहा है…',
+    streamStatus: {
+      started: 'शुरू हो रहा है…',
+      routing: 'आपका प्रश्न समझा जा रहा है…',
+      searching_flights: 'सिम्युलेटेड उड़ानें खोजी जा रही हैं…',
+      retrieving_policies: 'आधिकारिक नीति अंश प्राप्त किए जा रहे हैं…',
+      generating: 'उत्तर लिखा जा रहा है…',
+      resolving_sources: 'ज्ञान आधार संदर्भ तैयार किए जा रहे हैं…',
+    },
     userMessageLabel: 'आपने कहा',
     assistantMessageLabel: 'Maharaja ने कहा',
     errorMessage: 'उत्तर प्राप्त करते समय कुछ गलत हो गया।',
@@ -114,6 +144,11 @@ export const translations: Record<Language, Translations> = {
     retry: 'फिर से प्रयास करें',
     skipToInput: 'संदेश इनपुट पर जाएँ',
     charactersLeft: (count) => `${count} अक्षर शेष`,
+    knowledgeBaseReferencesTitle: 'ज्ञान आधार संदर्भ',
+    knowledgeBaseIndexedNotice:
+      'ये लिंक डेमो ज्ञान आधार में पहले से अनुक्रमित आधिकारिक दस्तावेज़ों से हैं — लाइव वेब ब्राउज़िंग से नहीं।',
+    knowledgeBaseReferenceKind: 'प्राप्त संदर्भ',
+    knowledgeBaseOpenSource: 'आधिकारिक स्रोत खोलें',
   },
 }
 

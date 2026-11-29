@@ -227,6 +227,7 @@ describe('createChatController', () => {
       messages: [],
       isLoading: false,
       errorCode: null,
+      streamPhase: null,
     })
 
     // Resolve the stale promise after clearing the conversation
@@ -236,5 +237,80 @@ describe('createChatController', () => {
     expect(controller.getSnapshot().messages).toEqual([])
     expect(controller.getSnapshot().isLoading).toBe(false)
     expect(controller.getSnapshot().errorCode).toBeNull()
+  })
+
+  it('renders assistant text progressively from stream deltas and supports cancel()', async () => {
+    let resolveDone!: (value: ChatResponse) => void
+    let capturedHandlers: Parameters<ChatService['sendMessage']>[2]
+
+    const service: ChatService = {
+      sendMessage: vi.fn((_request, _signal, handlers) => {
+        capturedHandlers = handlers
+        return new Promise<ChatResponse>((resolve) => {
+          resolveDone = resolve
+        })
+      }),
+    }
+
+    const controller = createChatController(service)
+    expect(controller.sendMessage('Stream please', 'en')).toBe(true)
+    expect(controller.getSnapshot().streamPhase).toBe('started')
+
+    capturedHandlers?.onStatus?.('routing')
+    expect(controller.getSnapshot().streamPhase).toBe('routing')
+    expect(controller.getSnapshot().messages).toHaveLength(1)
+
+    capturedHandlers?.onTextDelta?.('Hel')
+    expect(controller.getSnapshot().messages).toHaveLength(2)
+    expect(controller.getSnapshot().messages[1]?.content).toBe('Hel')
+    expect(controller.getSnapshot().streamPhase).toBeNull()
+
+    capturedHandlers?.onTextDelta?.('lo')
+    expect(controller.getSnapshot().messages[1]?.content).toBe('Hello')
+
+    resolveDone({ reply: 'Hello' })
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().isLoading).toBe(false)
+    })
+    expect(controller.getSnapshot().messages[1]?.content).toBe('Hello')
+
+    // Cancel path: abort mid-stream drops the partial assistant turn.
+    let abortSignal: AbortSignal | undefined
+    let resolveSecond!: (value: ChatResponse) => void
+    const cancellable: ChatService = {
+      sendMessage: vi.fn((_request, signal, handlers) => {
+        abortSignal = signal
+        queueMicrotask(() => handlers?.onTextDelta?.('partial'))
+        return new Promise<ChatResponse>((resolve, reject) => {
+          resolveSecond = resolve
+          signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          )
+        })
+      }),
+    }
+
+    const cancellableController = createChatController(cancellable)
+    cancellableController.sendMessage('Cancel me', 'en')
+    await vi.waitFor(() => {
+      expect(cancellableController.getSnapshot().messages.at(-1)?.content).toBe('partial')
+    })
+
+    cancellableController.cancel()
+    expect(abortSignal?.aborted).toBe(true)
+
+    await vi.waitFor(() => {
+      expect(cancellableController.getSnapshot().isLoading).toBe(false)
+    })
+    expect(cancellableController.getSnapshot().messages).toHaveLength(1)
+    expect(cancellableController.getSnapshot().messages[0]?.role).toBe('user')
+    expect(cancellableController.getSnapshot().errorCode).toBeNull()
+
+    // Stale resolve after cancel must not re-append.
+    resolveSecond({ reply: 'should not appear' })
+    await Promise.resolve()
+    expect(cancellableController.getSnapshot().messages).toHaveLength(1)
   })
 })

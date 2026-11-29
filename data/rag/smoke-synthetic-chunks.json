@@ -1,0 +1,78 @@
+{
+  "version": "4.3.2-smoke",
+  "phase": "4.3.2",
+  "disclaimer": "ORIGINAL SYNTHETIC fixtures for Maharaja Phase 4.3.2 remote smoke validation only. Not Air India content. Not for production policy answers.",
+  "namespace": "smoke-4-3-2",
+  "chunks": [
+    {
+      "id": "smoke-432:synthetic-cabin-weight:p0",
+      "documentId": "smoke-432-synthetic-cabin",
+      "title": "Synthetic Cabin Baggage Fixture",
+      "headingPath": ["Synthetic Cabin Baggage Fixture", "Weight limit"],
+      "category": "baggage",
+      "sourceUrl": "https://example.com/maharaja-smoke/cabin-baggage",
+      "language": "en",
+      "chunkIndex": 0,
+      "contentHash": "smoke000000000000000000000000000000000000000000000000000000000001",
+      "embeddingText": "Synthetic Cabin Baggage Fixture > Weight limit\nSimulated demo rule: cabin bags on this fixture route may weigh up to 7 kg or 15 lb for Economy. This is synthetic assessment text, not an official airline policy.",
+      "text": "Simulated demo rule: cabin bags on this fixture route may weigh up to 7 kg or 15 lb for Economy. This is synthetic assessment text, not an official airline policy.",
+      "contentReuse": { "status": "restricted_local_assessment_only" }
+    },
+    {
+      "id": "smoke-432:synthetic-checked-pieces:p0",
+      "documentId": "smoke-432-synthetic-checked",
+      "title": "Synthetic Checked Baggage Fixture",
+      "headingPath": ["Synthetic Checked Baggage Fixture", "Piece concept"],
+      "category": "baggage",
+      "sourceUrl": "https://example.com/maharaja-smoke/checked-baggage",
+      "language": "en",
+      "chunkIndex": 1,
+      "contentHash": "smoke000000000000000000000000000000000000000000000000000000000002",
+      "embeddingText": "Synthetic Checked Baggage Fixture > Piece concept\nSimulated demo rule: checked allowance uses a piece concept on long-haul fixture itineraries, with fare-class distinctions between Basic and Flex. Synthetic only.",
+      "text": "Simulated demo rule: checked allowance uses a piece concept on long-haul fixture itineraries, with fare-class distinctions between Basic and Flex. Synthetic only.",
+      "contentReuse": { "status": "restricted_local_assessment_only" }
+    },
+    {
+      "id": "smoke-432:synthetic-web-checkin-window:p0",
+      "documentId": "smoke-432-synthetic-checkin",
+      "title": "Synthetic Web Check-in Fixture",
+      "headingPath": ["Synthetic Web Check-in Fixture", "Opening window"],
+      "category": "check_in",
+      "sourceUrl": "https://example.com/maharaja-smoke/web-checkin",
+      "language": "en",
+      "chunkIndex": 2,
+      "contentHash": "smoke000000000000000000000000000000000000000000000000000000000003",
+      "embeddingText": "Synthetic Web Check-in Fixture > Opening window\nSimulated demo rule: web check-in for this fixture opens 48 hours before departure and closes 75 minutes before departure for domestic segments. Synthetic only.",
+      "text": "Simulated demo rule: web check-in for this fixture opens 48 hours before departure and closes 75 minutes before departure for domestic segments. Synthetic only.",
+      "contentReuse": { "status": "restricted_local_assessment_only" }
+    },
+    {
+      "id": "smoke-432:synthetic-refund-window:p0",
+      "documentId": "smoke-432-synthetic-refund",
+      "title": "Synthetic Refund Fixture",
+      "headingPath": ["Synthetic Refund Fixture", "Request timing"],
+      "category": "refund",
+      "sourceUrl": "https://example.com/maharaja-smoke/refund",
+      "language": "en",
+      "chunkIndex": 3,
+      "contentHash": "smoke000000000000000000000000000000000000000000000000000000000004",
+      "embeddingText": "Synthetic Refund Fixture > Request timing\nSimulated demo rule: refund requests for cancellable fixture fares should be submitted within 24 hours of booking when the journey has not started. Synthetic only.",
+      "text": "Simulated demo rule: refund requests for cancellable fixture fares should be submitted within 24 hours of booking when the journey has not started. Synthetic only.",
+      "contentReuse": { "status": "restricted_local_assessment_only" }
+    },
+    {
+      "id": "smoke-432:synthetic-booking-change:p0",
+      "documentId": "smoke-432-synthetic-booking",
+      "title": "Synthetic Booking Change Fixture",
+      "headingPath": ["Synthetic Booking Change Fixture", "Same-day change"],
+      "category": "booking",
+      "sourceUrl": "https://example.com/maharaja-smoke/booking-change",
+      "language": "en",
+      "chunkIndex": 4,
+      "contentHash": "smoke000000000000000000000000000000000000000000000000000000000005",
+      "embeddingText": "Synthetic Booking Change Fixture > Same-day change\nSimulated demo rule: same-day flight changes on this fixture may be requested once per ticket when seats remain and the fare difference is paid. Synthetic only.",
+      "text": "Simulated demo rule: same-day flight changes on this fixture may be requested once per ticket when seats remain and the fare difference is paid. Synthetic only.",
+      "contentReuse": { "status": "restricted_local_assessment_only" }
+    }
+  ]
+}

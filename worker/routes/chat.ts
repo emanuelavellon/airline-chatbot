@@ -3,25 +3,49 @@ import {
   chatRequestSchema,
   chatResponseSchema,
   MAX_REQUEST_BODY_BYTES,
+  type ChatRequest,
 } from '../../shared/chatSchema'
+import { createChunkContentStore } from '../services/chunkContentStore'
+import { createEmbeddingService } from '../services/embeddingService'
 import { createMockFlightProvider, type FlightProvider } from '../services/flightProvider'
 import {
   buildModelMessages,
   generateChatReply,
   LlmServiceError,
 } from '../services/llmService'
-import { reserveDailyInferenceAttempt, UsageQuotaError } from '../services/usageService'
+import {
+  emitMappedStreamError,
+  generateChatReplyStream,
+} from '../services/llmStreamService'
+import { createSseResponse } from '../services/sseResponse'
+import { createVectorStoreService } from '../services/vectorStoreService'
+import {
+  parseDailyInferenceLimit,
+  reserveDailyInferenceAttempt,
+  UsageQuotaError,
+} from '../services/usageService'
+import {
+  createPolicyToolExecutor,
+  type PolicyToolExecutor,
+} from '../tools/policyTools'
 
 export type WorkerBindings = Omit<Env, 'AI_INFERENCE_ENABLED'> & {
   AI_INFERENCE_ENABLED?: string
+  POLICY_RETRIEVAL_RERANK_ENABLED?: string
+  DAILY_INFERENCE_LIMIT?: string
 }
 
 export interface ChatRouteOptions {
   readonly flightProvider?: FlightProvider
+  readonly policyToolExecutor?: PolicyToolExecutor
   readonly now?: () => Date
 }
 
 export function isInferenceEnabled(flag: unknown): boolean {
+  return typeof flag === 'string' && flag.trim().toLowerCase() === 'true'
+}
+
+export function isPolicyRerankEnabled(flag: unknown): boolean {
   return typeof flag === 'string' && flag.trim().toLowerCase() === 'true'
 }
 
@@ -83,44 +107,66 @@ async function readRequestBodyWithLimit(
   return { ok: true, text }
 }
 
-export function createChatRoutes(options: ChatRouteOptions = {}) {
-  const routes = new Hono<{ Bindings: WorkerBindings }>()
+type ParsedChatBody =
+  | { ok: true; data: ChatRequest }
+  | { ok: false; response: Response }
 
-  routes.post('/api/chat', async (c) => {
-    c.header('Cache-Control', 'no-store')
-
-    // 1. Verify request body size and JSON content type.
-    const contentLengthHeader = c.req.header('content-length')
-    if (contentLengthHeader !== undefined) {
-      const declaredLength = Number(contentLengthHeader)
-      if (!Number.isFinite(declaredLength) || declaredLength < 0 || !Number.isInteger(declaredLength)) {
-        return c.json({ error: 'Invalid Content-Length header.' }, 400)
+async function parseChatRequestBody(c: {
+  req: { header: (name: string) => string | undefined; raw: Request }
+}): Promise<ParsedChatBody> {
+  const contentLengthHeader = c.req.header('content-length')
+  if (contentLengthHeader !== undefined) {
+    const declaredLength = Number(contentLengthHeader)
+    if (!Number.isFinite(declaredLength) || declaredLength < 0 || !Number.isInteger(declaredLength)) {
+      return {
+        ok: false,
+        response: Response.json({ error: 'Invalid Content-Length header.' }, { status: 400 }),
       }
-      if (declaredLength > MAX_REQUEST_BODY_BYTES) {
-        return c.json({ error: 'Request body exceeds the 64 KiB limit.' }, 413)
+    }
+    if (declaredLength > MAX_REQUEST_BODY_BYTES) {
+      return {
+        ok: false,
+        response: Response.json(
+          { error: 'Request body exceeds the 64 KiB limit.' },
+          { status: 413 },
+        ),
       }
     }
+  }
 
-    if (!isJsonContentType(c.req.header('content-type'))) {
-      return c.json({ error: 'Content-Type must be application/json.' }, 415)
+  if (!isJsonContentType(c.req.header('content-type'))) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: 'Content-Type must be application/json.' },
+        { status: 415 },
+      ),
     }
+  }
 
-    const bodyResult = await readRequestBodyWithLimit(c.req.raw, MAX_REQUEST_BODY_BYTES)
-    if (!bodyResult.ok) {
-      return c.json({ error: bodyResult.error }, bodyResult.status)
+  const bodyResult = await readRequestBodyWithLimit(c.req.raw, MAX_REQUEST_BODY_BYTES)
+  if (!bodyResult.ok) {
+    return {
+      ok: false,
+      response: Response.json({ error: bodyResult.error }, { status: bodyResult.status }),
     }
+  }
 
-    // 2. Parse and validate the request using Zod.
-    let rawJson: unknown
-    try {
-      rawJson = JSON.parse(bodyResult.text)
-    } catch {
-      return c.json({ error: 'Malformed JSON body.' }, 400)
+  let rawJson: unknown
+  try {
+    rawJson = JSON.parse(bodyResult.text)
+  } catch {
+    return {
+      ok: false,
+      response: Response.json({ error: 'Malformed JSON body.' }, { status: 400 }),
     }
+  }
 
-    const parsedRequest = chatRequestSchema.safeParse(rawJson)
-    if (!parsedRequest.success) {
-      return c.json(
+  const parsedRequest = chatRequestSchema.safeParse(rawJson)
+  if (!parsedRequest.success) {
+    return {
+      ok: false,
+      response: Response.json(
         {
           error: 'Invalid chat request.',
           issues: parsedRequest.error.issues.map((issue) => ({
@@ -128,30 +174,71 @@ export function createChatRoutes(options: ChatRouteOptions = {}) {
             message: issue.message,
           })),
         },
-        400,
-      )
+        { status: 400 },
+      ),
+    }
+  }
+
+  return { ok: true, data: parsedRequest.data }
+}
+
+function buildDefaultPolicyToolExecutor(
+  env: WorkerBindings,
+  requestNow: Date,
+  dailyLimit: number,
+): PolicyToolExecutor {
+  return createPolicyToolExecutor({
+    embeddingService: createEmbeddingService(env.AI),
+    vectorStoreService: createVectorStoreService(env.VECTORIZE),
+    chunkContentStore: createChunkContentStore(env.DB),
+    rerank: isPolicyRerankEnabled(env.POLICY_RETRIEVAL_RERANK_ENABLED),
+    reserveQuota: () =>
+      reserveDailyInferenceAttempt(env.DB, { now: requestNow, dailyLimit }),
+  })
+}
+
+function jsonErrorHeaders(): HeadersInit {
+  return { 'Cache-Control': 'no-store' }
+}
+
+export function createChatRoutes(options: ChatRouteOptions = {}) {
+  const routes = new Hono<{ Bindings: WorkerBindings }>()
+
+  routes.post('/api/chat', async (c) => {
+    c.header('Cache-Control', 'no-store')
+
+    const parsedBody = await parseChatRequestBody(c)
+    if (!parsedBody.ok) {
+      const status = parsedBody.response.status as 400 | 413 | 415
+      const payload = await parsedBody.response.json()
+      return c.json(payload, status)
     }
 
-    // 3. Check whether inference is explicitly enabled.
     if (!isInferenceEnabled(c.env.AI_INFERENCE_ENABLED)) {
       return c.json({ error: 'AI inference is currently disabled.' }, 503)
     }
 
-    // 4. Build model messages and execute bounded chat generation (1 or 2 inferences,
-    //    with atomic D1 quota reserved independently before each AI.run invocation).
     const requestNow = options.now ? options.now() : new Date()
-    const messages = buildModelMessages(parsedRequest.data, { now: requestNow })
+    const dailyLimit = parseDailyInferenceLimit(c.env.DAILY_INFERENCE_LIMIT)
+    const messages = buildModelMessages(parsedBody.data, { now: requestNow })
     const flightProvider = options.flightProvider ?? createMockFlightProvider({ now: requestNow })
+    const policyToolExecutor =
+      options.policyToolExecutor ??
+      buildDefaultPolicyToolExecutor(c.env, requestNow, dailyLimit)
 
     let replyText: string
+    let sources: Awaited<ReturnType<typeof generateChatReply>>['sources']
     try {
       const result = await generateChatReply(c.env.AI, {
         messages,
-        language: parsedRequest.data.language,
+        language: parsedBody.data.language,
         flightProvider,
-        reserveQuota: () => reserveDailyInferenceAttempt(c.env.DB, { now: requestNow }),
+        policyToolExecutor,
+        reserveQuota: () =>
+          reserveDailyInferenceAttempt(c.env.DB, { now: requestNow, dailyLimit }),
       })
       replyText = result.reply
+      sources = result.sources
     } catch (error) {
       if (error instanceof UsageQuotaError) {
         if (error.code === 'DAILY_LIMIT_EXCEEDED') {
@@ -176,13 +263,74 @@ export function createChatRoutes(options: ChatRouteOptions = {}) {
       throw error
     }
 
-    // 5. Validate and return the normalized { reply } response.
-    const parsedResponse = chatResponseSchema.safeParse({ reply: replyText })
+    const parsedResponse = chatResponseSchema.safeParse(
+      sources && sources.length > 0 ? { reply: replyText, sources } : { reply: replyText },
+    )
     if (!parsedResponse.success) {
       return c.json({ error: 'Received an invalid response from the AI service.' }, 502)
     }
 
     return c.json(parsedResponse.data, 200)
+  })
+
+  /**
+   * Phase 5.1 — SSE streaming chat.
+   * Pre-flight validation failures remain JSON (same as /api/chat).
+   * After SSE headers are sent, failures are typed `error` events.
+   */
+  routes.post('/api/chat/stream', async (c) => {
+    const parsedBody = await parseChatRequestBody(c)
+    if (!parsedBody.ok) {
+      const headers = new Headers(parsedBody.response.headers)
+      headers.set('Cache-Control', 'no-store')
+      return new Response(parsedBody.response.body, {
+        status: parsedBody.response.status,
+        headers,
+      })
+    }
+
+    if (!isInferenceEnabled(c.env.AI_INFERENCE_ENABLED)) {
+      return Response.json(
+        { error: 'AI inference is currently disabled.' },
+        { status: 503, headers: jsonErrorHeaders() },
+      )
+    }
+
+    const requestNow = options.now ? options.now() : new Date()
+    const dailyLimit = parseDailyInferenceLimit(c.env.DAILY_INFERENCE_LIMIT)
+    const messages = buildModelMessages(parsedBody.data, { now: requestNow })
+    const flightProvider = options.flightProvider ?? createMockFlightProvider({ now: requestNow })
+    const policyToolExecutor =
+      options.policyToolExecutor ??
+      buildDefaultPolicyToolExecutor(c.env, requestNow, dailyLimit)
+
+    return createSseResponse(
+      async (writer, signal) => {
+        try {
+          await generateChatReplyStream(c.env.AI, {
+            messages,
+            language: parsedBody.data.language,
+            flightProvider,
+            policyToolExecutor,
+            reserveQuota: () =>
+              reserveDailyInferenceAttempt(c.env.DB, { now: requestNow, dailyLimit }),
+            emit: (event) => writer.write(event),
+            signal,
+          })
+        } catch (error) {
+          if (signal.aborted) {
+            writer.write({
+              type: 'error',
+              code: 'CANCELLED',
+              message: 'Request was cancelled.',
+            })
+            return
+          }
+          emitMappedStreamError((event) => writer.write(event), error)
+        }
+      },
+      { signal: c.req.raw.signal },
+    )
   })
 
   return routes

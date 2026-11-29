@@ -1,4 +1,4 @@
-import { Info, SendHorizontal } from 'lucide-react'
+import { Info, SendHorizontal, Square } from 'lucide-react'
 import { useLayoutEffect, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { Translations } from '../i18n/translations'
 import { MAX_MESSAGE_LENGTH } from '../services/chatService'
@@ -8,6 +8,7 @@ const COUNTER_THRESHOLD = 200
 
 interface ChatInputProps {
   onSend: (text: string) => boolean
+  onStop?: () => void
   isLoading: boolean
   inputError?: string | null
   onClearInputError?: () => void
@@ -17,6 +18,7 @@ interface ChatInputProps {
 
 export function ChatInput({
   onSend,
+  onStop,
   isLoading,
   inputError = null,
   onClearInputError,
@@ -28,6 +30,7 @@ export function ChatInput({
   const isOversized = remaining < 0
   const activeInputError = isOversized ? t.errors.INVALID_INPUT : inputError
   const canSend = value.trim().length > 0 && !isOversized && !isLoading
+  const canStop = isLoading && typeof onStop === 'function'
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -46,6 +49,10 @@ export function ChatInput({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (canStop) {
+      onStop()
+      return
+    }
     submit()
   }
 
@@ -53,7 +60,9 @@ export function ChatInput({
     // isComposing avoids sending while an IME (e.g. Hindi input) is still composing a word.
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      submit()
+      if (!isLoading) {
+        submit()
+      }
     }
   }
 
@@ -79,15 +88,26 @@ export function ChatInput({
             aria-describedby="chat-input-hint"
             className="max-h-50 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[0.95rem] text-burgundy-950 placeholder:text-burgundy-900/40 focus:outline-none"
           />
-          <button
-            type="submit"
-            disabled={!canSend}
-            aria-label={t.send}
-            title={t.send}
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-crimson-600 text-white shadow-sm transition hover:bg-burgundy-800 disabled:cursor-not-allowed disabled:bg-burgundy-900/20 disabled:shadow-none"
-          >
-            <SendHorizontal className="size-5" aria-hidden="true" />
-          </button>
+          {canStop ? (
+            <button
+              type="submit"
+              aria-label={t.stop}
+              title={t.stop}
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-burgundy-800 text-ivory-50 shadow-sm transition hover:bg-burgundy-900"
+            >
+              <Square className="size-3.5 fill-current" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label={t.send}
+              title={t.send}
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-crimson-600 text-white shadow-sm transition hover:bg-burgundy-800 disabled:cursor-not-allowed disabled:bg-burgundy-900/20 disabled:shadow-none"
+            >
+              <SendHorizontal className="size-5" aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs text-burgundy-900/60">

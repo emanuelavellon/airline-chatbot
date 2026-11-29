@@ -1,4 +1,12 @@
-export const DAILY_INFERENCE_LIMIT = 50
+/** Production / offline default when `DAILY_INFERENCE_LIMIT` is unset or invalid. */
+export const DAILY_INFERENCE_LIMIT = 50 as const
+
+/** Elevated local `npm run dev:ai` budget (Neurons headroom; still free-tier safe). */
+export const DEV_AI_DAILY_INFERENCE_LIMIT = 150 as const
+
+/** Inclusive bounds for configurable daily inference units (Gemma + embeds). */
+export const MIN_DAILY_INFERENCE_LIMIT = 1 as const
+export const MAX_DAILY_INFERENCE_LIMIT = 500 as const
 
 const RESERVE_DAILY_ATTEMPT_SQL = `
 INSERT INTO daily_inference_usage (usage_date, attempt_count, updated_at)
@@ -37,6 +45,39 @@ export function getUtcUsageDate(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10)
 }
 
+/**
+ * Parse `DAILY_INFERENCE_LIMIT` from env/bindings.
+ * Invalid, empty, non-integer, or out-of-bounds values fall back to the production default (50).
+ */
+export function parseDailyInferenceLimit(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isInteger(raw)) {
+    if (raw >= MIN_DAILY_INFERENCE_LIMIT && raw <= MAX_DAILY_INFERENCE_LIMIT) {
+      return raw
+    }
+    return DAILY_INFERENCE_LIMIT
+  }
+
+  if (typeof raw !== 'string') {
+    return DAILY_INFERENCE_LIMIT
+  }
+
+  const trimmed = raw.trim()
+  if (!trimmed || !/^\d+$/.test(trimmed)) {
+    return DAILY_INFERENCE_LIMIT
+  }
+
+  const parsed = Number(trimmed)
+  if (
+    !Number.isInteger(parsed) ||
+    parsed < MIN_DAILY_INFERENCE_LIMIT ||
+    parsed > MAX_DAILY_INFERENCE_LIMIT
+  ) {
+    return DAILY_INFERENCE_LIMIT
+  }
+
+  return parsed
+}
+
 interface UsageRow {
   attempt_count: unknown
 }
@@ -46,7 +87,10 @@ export async function reserveDailyInferenceAttempt(
   options: ReserveUsageOptions = {},
 ): Promise<UsageReservation> {
   const now = options.now ?? new Date()
-  const dailyLimit = options.dailyLimit ?? DAILY_INFERENCE_LIMIT
+  const dailyLimit =
+    options.dailyLimit !== undefined
+      ? parseDailyInferenceLimit(options.dailyLimit)
+      : DAILY_INFERENCE_LIMIT
   const usageDate = getUtcUsageDate(now)
 
   if (!db || !Number.isInteger(dailyLimit) || dailyLimit < 1) {

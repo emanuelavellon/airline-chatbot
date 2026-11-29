@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   chatRequestSchema,
+  chatResponseSchema,
   MAX_COMBINED_INPUT_LENGTH,
   MAX_HISTORY_MESSAGE_LENGTH,
   MAX_HISTORY_MESSAGES,
@@ -147,5 +148,41 @@ describe('chatRequestSchema (unit)', () => {
         history: [{ role: 'user', content: 'Hi', name: 'injected' }],
       }).success,
     ).toBe(false)
+  })
+})
+
+describe('chatResponseSchema (Phase 4.5 sources)', () => {
+  it('accepts reply-only payloads and optional retrieved_reference sources', () => {
+    expect(chatResponseSchema.safeParse({ reply: 'Namaste!' }).success).toBe(true)
+    expect(
+      chatResponseSchema.safeParse({
+        reply: 'Cabin baggage is limited to 7 kg.',
+        sources: [
+          {
+            id: 'baggage:cabin:0',
+            title: 'Cabin Baggage',
+            url: 'https://www.airindia.com/in/en/book/baggage.html',
+            category: 'baggage',
+            kind: 'retrieved_reference',
+          },
+        ],
+      }).success,
+    ).toBe(true)
+  })
+
+  it('rejects invalid source shapes and unknown response fields', () => {
+    expect(
+      chatResponseSchema.safeParse({
+        reply: 'Hello',
+        sources: [{ id: 'x', title: 'T', url: 'https://example.com', kind: 'made_up' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      chatResponseSchema.safeParse({
+        reply: 'Hello',
+        sources: [{ id: 'x', title: 'T', url: 'not-a-url', kind: 'retrieved_reference' }],
+      }).success,
+    ).toBe(false)
+    expect(chatResponseSchema.safeParse({ reply: 'Hello', extra: true }).success).toBe(false)
   })
 })

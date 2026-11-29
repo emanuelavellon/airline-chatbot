@@ -22,11 +22,14 @@ export default function App() {
   const {
     messages,
     isLoading,
+    streamPhase,
+    isStreamingAssistant,
     hasError,
     errorCode,
     canRetry,
     sendMessage,
     retry,
+    cancel,
     clearError,
     clearConversation,
   } = useChat(language)
@@ -120,10 +123,13 @@ export default function App() {
             <MessageList
               messages={messages}
               isLoading={isLoading}
+              streamPhase={streamPhase}
+              isStreamingAssistant={isStreamingAssistant}
               hasError={hasError}
               errorCode={errorCode}
               canRetry={canRetry}
               onRetry={retry}
+              language={language}
               t={t}
             />
           )}
@@ -131,6 +137,7 @@ export default function App() {
 
         <ChatInput
           onSend={sendMessage}
+          onStop={cancel}
           isLoading={isLoading}
           inputError={inputError}
           onClearInputError={clearError}

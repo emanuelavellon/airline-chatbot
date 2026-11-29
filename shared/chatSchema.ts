@@ -5,9 +5,25 @@ export const MAX_HISTORY_MESSAGES = 6
 export const MAX_HISTORY_MESSAGE_LENGTH = 1000
 export const MAX_COMBINED_INPUT_LENGTH = 8000
 export const MAX_REQUEST_BODY_BYTES = 64 * 1024
+export const MAX_CHAT_SOURCES = 8 as const
 
 export const languageSchema = z.enum(['en', 'hi'])
 export const historyRoleSchema = z.enum(['user', 'assistant'])
+
+/**
+ * Phase 4.5 — Structured knowledge-base references.
+ * `retrieved_reference`: server-derived from validated RAG passages (indexed docs).
+ * `verified_citation`: reserved for future claim-level verification (not emitted yet).
+ */
+export const chatSourceKindSchema = z.enum(['retrieved_reference', 'verified_citation'])
+
+export const chatSourceSchema = z.strictObject({
+  id: z.string().trim().min(1).max(128),
+  title: z.string().trim().min(1).max(300),
+  url: z.string().url().max(2000),
+  category: z.string().trim().min(1).max(64).optional(),
+  kind: chatSourceKindSchema,
+})
 
 export const chatHistoryMessageSchema = z.strictObject({
   role: historyRoleSchema,
@@ -48,13 +64,20 @@ export const chatRequestSchema = z
     },
   )
 
+/**
+ * Chat API response. `sources` is optional so general/flight turns stay lean and
+ * future streaming can emit reply chunks before a final sources payload.
+ */
 export const chatResponseSchema = z.strictObject({
   reply: z.string().trim().min(1, 'Assistant reply must not be empty.'),
+  sources: z.array(chatSourceSchema).max(MAX_CHAT_SOURCES).optional(),
 })
 
 export type ChatLanguage = z.infer<typeof languageSchema>
 export type ChatHistoryRole = z.infer<typeof historyRoleSchema>
 export type ChatHistoryMessage = z.infer<typeof chatHistoryMessageSchema>
+export type ChatSourceKind = z.infer<typeof chatSourceKindSchema>
+export type ChatSource = z.infer<typeof chatSourceSchema>
 export type ChatRequestInput = z.input<typeof chatRequestSchema>
 export type ChatRequest = z.output<typeof chatRequestSchema>
 export type ChatResponse = z.infer<typeof chatResponseSchema>
