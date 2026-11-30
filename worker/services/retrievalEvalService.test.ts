@@ -279,6 +279,30 @@ describe('runRetrievalEvaluation', () => {
       async upsertChunk() {
         throw new Error('unexpected')
       },
+      async upsertChunks() {
+        throw new Error('unexpected')
+      },
+      async countChunks() {
+        return 0
+      },
+      async countChunksWithIdPrefix() {
+        return 0
+      },
+      async getIdentitiesByChunkIds() {
+        return []
+      },
+      async getIdentitiesByVectorIds() {
+        return []
+      },
+      async inspectRagSchema() {
+        return {
+          chunkTableExists: true,
+          checkpointTableExists: true,
+          checkpointColumns: [],
+          missingCheckpointColumns: [],
+          migration0003Ready: true,
+        }
+      },
       async getCheckpoint() {
         return null
       },
@@ -383,6 +407,30 @@ describe('runRetrievalEvaluation', () => {
       },
       async upsertChunk() {
         throw new Error('unexpected')
+      },
+      async upsertChunks() {
+        throw new Error('unexpected')
+      },
+      async countChunks() {
+        return 0
+      },
+      async countChunksWithIdPrefix() {
+        return 0
+      },
+      async getIdentitiesByChunkIds() {
+        return []
+      },
+      async getIdentitiesByVectorIds() {
+        return []
+      },
+      async inspectRagSchema() {
+        return {
+          chunkTableExists: true,
+          checkpointTableExists: true,
+          checkpointColumns: [],
+          missingCheckpointColumns: [],
+          migration0003Ready: true,
+        }
       },
       async getCheckpoint() {
         return null

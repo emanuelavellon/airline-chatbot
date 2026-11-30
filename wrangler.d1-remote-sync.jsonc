@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "airline-chatbot",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    // Keep production chat inference disabled during remote D1 corpus sync.
+    "AI_INFERENCE_ENABLED": "false",
+    "POLICY_RETRIEVAL_RERANK_ENABLED": "false",
+    "DAILY_INFERENCE_LIMIT": "50"
+  },
+  // Intentionally omit AI and VECTORIZE bindings so this config cannot embed or mutate vectors.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "air-india-db",
+      "database_id": "542772bf-c421-4a40-bd1a-4b5eda070bfa",
+      "migrations_dir": "migrations",
+      // Phase 7.1.2.2 — remote reads/writes target the existing production D1 only.
+      "remote": true
+    }
+  ]
+}

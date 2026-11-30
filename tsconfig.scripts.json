@@ -31,6 +31,7 @@
     "worker/services/embeddingService.ts",
     "worker/services/vectorStoreService.ts",
     "worker/services/chunkContentStore.ts",
+    "worker/services/d1CorpusSyncService.ts",
     "worker/services/ragIngestService.ts",
     "worker/services/retrievalEvalService.ts",
     "worker/services/retrievalRerankService.ts",

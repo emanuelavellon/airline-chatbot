@@ -17,8 +17,13 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 export const DEFAULT_WRANGLER_CONFIG = 'wrangler.jsonc' as const
 export const LIVE_RAG_WRANGLER_CONFIG = 'wrangler.rag-live.jsonc' as const
+/** Phase 7.1.2.2 — remote D1 only (no AI / Vectorize bindings). */
+export const REMOTE_D1_SYNC_WRANGLER_CONFIG = 'wrangler.d1-remote-sync.jsonc' as const
 
-export type PlatformProxyMode = 'offline-local' | 'live-remote-ai-vectorize'
+export type PlatformProxyMode =
+  | 'offline-local'
+  | 'live-remote-ai-vectorize'
+  | 'remote-d1-sync'
 
 export type ResolvedPlatformProxyOptions = {
   configPath: string
@@ -30,7 +35,12 @@ type WranglerBindingProbe = {
   vars?: { AI_INFERENCE_ENABLED?: string }
   ai?: { binding?: string; remote?: boolean }
   vectorize?: Array<{ binding?: string; index_name?: string; remote?: boolean }>
-  d1_databases?: Array<{ binding?: string; remote?: boolean }>
+  d1_databases?: Array<{
+    binding?: string
+    database_name?: string
+    database_id?: string
+    remote?: boolean
+  }>
 }
 
 function stripJsonc(raw: string): string {
@@ -112,8 +122,58 @@ export function assertOfflineDefaultDoesNotForceVectorizeRemote(
 }
 
 /**
+ * Assert the D1 remote-sync Wrangler config targets existing air-india-db remotely
+ * and does not expose AI / Vectorize bindings (no embed / Vectorize mutation path).
+ */
+export function assertRemoteD1SyncBindingConfig(
+  configRelativePath: string = REMOTE_D1_SYNC_WRANGLER_CONFIG,
+): {
+  configPath: string
+  d1Remote: true
+  aiAbsent: true
+  vectorizeAbsent: true
+} {
+  const probe = loadWranglerBindingProbe(configRelativePath)
+  const db = probe.d1_databases?.[0]
+
+  if (probe.ai !== undefined) {
+    throw new Error(
+      `${configRelativePath}: AI binding must be omitted for D1 corpus sync (no embeddings).`,
+    )
+  }
+  if (probe.vectorize !== undefined && (probe.vectorize?.length ?? 0) > 0) {
+    throw new Error(
+      `${configRelativePath}: VECTORIZE binding must be omitted for D1 corpus sync (no re-embed).`,
+    )
+  }
+  if (
+    db?.binding !== 'DB' ||
+    db.database_name !== 'air-india-db' ||
+    db.database_id !== '542772bf-c421-4a40-bd1a-4b5eda070bfa' ||
+    db.remote !== true
+  ) {
+    throw new Error(
+      `${configRelativePath}: DB must bind existing air-india-db with remote: true (do not create a new database).`,
+    )
+  }
+  if (probe.vars?.AI_INFERENCE_ENABLED !== 'false') {
+    throw new Error(
+      `${configRelativePath}: AI_INFERENCE_ENABLED must remain "false" during D1 corpus sync.`,
+    )
+  }
+
+  return {
+    configPath: resolveFromProjectRoot(configRelativePath),
+    d1Remote: true,
+    aiAbsent: true,
+    vectorizeAbsent: true,
+  }
+}
+
+/**
  * Build getPlatformProxy options for RAG CLIs.
  * Live mode uses wrangler.rag-live.jsonc so AI/VECTORIZE are remote and DB stays local.
+ * Remote D1 sync uses wrangler.d1-remote-sync.jsonc (DB remote only).
  */
 export function buildRagPlatformProxyOptions(
   mode: PlatformProxyMode,
@@ -124,6 +184,15 @@ export function buildRagPlatformProxyOptions(
       configPath: live.configPath,
       persist: true,
       // Still required so Wrangler enables the remote-bindings proxy session.
+      remoteBindings: true,
+    }
+  }
+
+  if (mode === 'remote-d1-sync') {
+    const remoteD1 = assertRemoteD1SyncBindingConfig()
+    return {
+      configPath: remoteD1.configPath,
+      persist: true,
       remoteBindings: true,
     }
   }

@@ -39,6 +39,7 @@ data/rag/extraction-report.json
 data/rag/chunks.json
 data/rag/chunking-report.json
 data/rag/ingestion-report.json
+data/rag/d1-corpus-sync-report.json
 data/rag/retrieval-eval-report.json
 data/rag/smoke-validation-report.json
 data/rag/.tmp-chunk-test/

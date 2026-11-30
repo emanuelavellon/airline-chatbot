@@ -52,6 +52,28 @@ function memoryChunkStore(seed: StoredChunkContent[] = []): ChunkContentStore {
   const chunks = new Map(seed.map((row) => [row.chunkId, row]))
   let checkpoint: Awaited<ReturnType<ChunkContentStore['getCheckpoint']>> = null
 
+  const upsertOne = (
+    item: Parameters<ChunkContentStore['upsertChunk']>[0],
+    ingestedAt: string,
+  ) => {
+    chunks.set(item.chunkId, {
+      chunkId: item.chunkId,
+      vectorId: item.vectorId,
+      documentId: item.documentId,
+      title: item.title,
+      category: item.category,
+      sourceUrl: item.sourceUrl,
+      language: item.language,
+      contentHash: item.contentHash,
+      embeddingText: item.embeddingText,
+      text: item.text,
+      headingPath: item.headingPath,
+      contentReuseStatus: item.contentReuseStatus,
+      ingestedAt,
+      updatedAt: ingestedAt,
+    })
+  }
+
   return {
     async getByChunkId(chunkId) {
       return chunks.get(chunkId) ?? null
@@ -62,22 +84,57 @@ function memoryChunkStore(seed: StoredChunkContent[] = []): ChunkContentStore {
         .filter((row): row is StoredChunkContent => row !== undefined)
     },
     async upsertChunk(item, ingestedAt) {
-      chunks.set(item.chunkId, {
-        chunkId: item.chunkId,
-        vectorId: item.vectorId,
-        documentId: item.documentId,
-        title: item.title,
-        category: item.category,
-        sourceUrl: item.sourceUrl,
-        language: item.language,
-        contentHash: item.contentHash,
-        embeddingText: item.embeddingText,
-        text: item.text,
-        headingPath: item.headingPath,
-        contentReuseStatus: item.contentReuseStatus,
-        ingestedAt,
-        updatedAt: ingestedAt,
+      upsertOne(item, ingestedAt)
+    },
+    async upsertChunks(items, ingestedAt) {
+      for (const item of items) {
+        upsertOne(item, ingestedAt)
+      }
+    },
+    async countChunks() {
+      return chunks.size
+    },
+    async countChunksWithIdPrefix(prefix) {
+      return [...chunks.keys()].filter((id) => id.startsWith(prefix)).length
+    },
+    async getIdentitiesByChunkIds(chunkIds) {
+      return chunkIds.flatMap((id) => {
+        const row = chunks.get(id)
+        return row
+          ? [{ chunkId: row.chunkId, vectorId: row.vectorId, contentHash: row.contentHash }]
+          : []
       })
+    },
+    async getIdentitiesByVectorIds(vectorIds) {
+      const wanted = new Set(vectorIds)
+      return [...chunks.values()]
+        .filter((row) => wanted.has(row.vectorId))
+        .map((row) => ({
+          chunkId: row.chunkId,
+          vectorId: row.vectorId,
+          contentHash: row.contentHash,
+        }))
+    },
+    async inspectRagSchema() {
+      return {
+        chunkTableExists: true,
+        checkpointTableExists: true,
+        checkpointColumns: [
+          'pipeline_id',
+          'status',
+          'last_chunk_index',
+          'last_chunk_id',
+          'batches_completed',
+          'vectors_upserted',
+          'chunks_skipped',
+          'error_message',
+          'updated_at',
+          'pending_mutation_id',
+          'pending_vector_ids_json',
+        ],
+        missingCheckpointColumns: [],
+        migration0003Ready: true,
+      }
     },
     async getCheckpoint() {
       return checkpoint

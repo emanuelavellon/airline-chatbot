@@ -75,6 +75,25 @@ function createStore(rows: StoredChunkContent[]): ChunkContentStore {
       }),
     ),
     upsertChunk: vi.fn(),
+    upsertChunks: vi.fn(),
+    countChunks: vi.fn(async () => byId.size),
+    countChunksWithIdPrefix: vi.fn(async () => 0),
+    getIdentitiesByChunkIds: vi.fn(async (chunkIds: string[]) =>
+      chunkIds.flatMap((id) => {
+        const row = byId.get(id)
+        return row
+          ? [{ chunkId: row.chunkId, vectorId: row.vectorId, contentHash: row.contentHash }]
+          : []
+      }),
+    ),
+    getIdentitiesByVectorIds: vi.fn(async () => []),
+    inspectRagSchema: vi.fn(async () => ({
+      chunkTableExists: true,
+      checkpointTableExists: true,
+      checkpointColumns: [],
+      missingCheckpointColumns: [],
+      migration0003Ready: true,
+    })),
     getCheckpoint: vi.fn(),
     saveCheckpoint: vi.fn(),
   }
@@ -380,6 +399,12 @@ describe('retrievePolicyPassages', () => {
           throw new ChunkContentStoreError('READ_FAILED', 'D1 disk io error')
         }),
         upsertChunk: vi.fn(),
+        upsertChunks: vi.fn(),
+        countChunks: vi.fn(),
+        countChunksWithIdPrefix: vi.fn(),
+        getIdentitiesByChunkIds: vi.fn(),
+        getIdentitiesByVectorIds: vi.fn(),
+        inspectRagSchema: vi.fn(),
         getCheckpoint: vi.fn(),
         saveCheckpoint: vi.fn(),
       },
