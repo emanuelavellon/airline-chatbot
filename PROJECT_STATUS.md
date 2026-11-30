@@ -8,11 +8,11 @@
 - **Frontend:** React `19.3.1`, Vite `8.4.0`, TypeScript `6.0.3` (`strict: true`), Tailwind CSS `4.3.5`, `lucide-react`, `react-markdown` + `remark-gfm`.
 - **Backend:** Cloudflare Workers (`compatibility_date: "2026-11-28"`, `nodejs_compat`), `@cloudflare/vite-plugin` `1.70.2`, Wrangler `4.169.0`, Hono `4.13.23`, Zod `4.6.7`.
 - **AI & Data:** Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`, `@cf/baai/bge-m3`), Cloudflare D1, Cloudflare Vectorize (`air-india-policies`, 1024 dims, cosine).
-- **RAG pipeline:** collection → chunking → smoke → ingest → eval → rerank experiment → runtime retrieval → grounded answers & structured citations → backend SSE streaming → React streaming UI → **Phase 5.3 live streaming validation** → **Phase 6.1–6.5.2 evaluation & hardening** → **Phase 6.6 requirements acceptance audit** → **Phase 7.1.1–7.1.3 production prep & live deploy** → **Phase 7.1.4.1 inference activation preparation**.
+- **RAG pipeline:** collection → chunking → smoke → ingest → eval → rerank experiment → runtime retrieval → grounded answers & structured citations → backend SSE streaming → React streaming UI → **Phase 5.3 live streaming validation** → **Phase 6.1–6.5.2 evaluation & hardening** → **Phase 6.6 requirements acceptance audit** → **Phase 7.1.1–7.1.3 production prep & live deploy** → **Phase 7.1.4.1–7.1.4.4 inference activation, production smoke & acceptance review** → **Phase 7.2.1 README & documentation**.
 - **Testing & Linting:** Vitest `5.1.2`, ESLint `10.16.0`.
 
 ## 2. Current Architecture
-Single-origin Vite + Workers Static Assets stack. **Phases 1–7.1.3 complete** for product + live shell deploy; **Phase 7.1.4.1** documents inference activation (not executed). Live Demo: **https://airline-chatbot.eavellonl.workers.dev** (version `ad4514ea-db8e-4a6a-9b0b-37c83e145b31`). Chat uses Gemma tool calling (`searchFlights` + `getFlightDetails` + `lookupAirlinePolicies`). Flight search/details replies are **deterministic EN/HI summaries** after allowlisted tools (1 inference); policy answers use grounded RAG. UI uses `POST /api/chat/stream` (SSE). **`AI_INFERENCE_ENABLED` remains `"false"`** on production (chat stream **503**); **`DAILY_INFERENCE_LIMIT=300`**. Remote D1 `air-india-db` holds **356/356** corpus rows; Vectorize `air-india-policies` / namespace `air-india-policies-v1` preserved. Auth: Wrangler OAuth + native Workers bindings — **no app API keys / mandatory `.env`**. **Remaining submission work:** enable inference (approved), smoke, README rewrite (§20.12 / §24).
+Single-origin Vite + Workers Static Assets stack. **Phases 1–7.1.4.4 + 7.2.1 complete** for product + live demo + submission README. Live Demo: **https://airline-chatbot.eavellonl.workers.dev** (version `501ff97b-6e77-4900-9ec2-47a52736fd89`). Chat uses Gemma tool calling (`searchFlights` + `getFlightDetails` + `lookupAirlinePolicies`). Flight search/details replies are **deterministic EN/HI summaries** after allowlisted tools (1 inference); policy answers use grounded RAG. UI uses `POST /api/chat/stream` (SSE). **`AI_INFERENCE_ENABLED="true"`** on production; **`DAILY_INFERENCE_LIMIT=300`** (not 200 — see §26.4). Remote D1 `air-india-db` holds **356/356** corpus rows; Vectorize `air-india-policies` / namespace `air-india-policies-v1` preserved. Auth: Wrangler OAuth + native Workers bindings — **no app API keys / mandatory `.env`**. **Remaining submission work:** GitHub/repo access + clean-clone verification (**Phase 7.2.2** / §20.12 / §29). README optimized for review (~2.4k words; §28.6).
 
 ## 3. Completed Phases
 - **Phases 1–4.3.3:** corpus ingest complete (356/356).
@@ -38,8 +38,11 @@ Single-origin Vite + Workers Static Assets stack. **Phases 1–7.1.3 complete** 
 - **Phase 7.1.2.1:** remote D1 migrations — **closed** (operator); `0001`–`0003` applied to existing `air-india-db` (see §22.1).
 - **Phase 7.1.2.2:** D1 synchronization mechanism — **closed** (see §22.2–§22.3). Mechanism shipped offline; operator remote sync + verify completed (**356/356**).
 - **Phase 7.1.2:** remote D1 prep — **closed** (migrations + sync + verify; see §22).
-- **Phase 7.1.3:** initial deployment — **closed** with live evidence (see §23.6). URL live; inference still disabled.
-- **Phase 7.1.4.1:** inference activation preparation — **closed** (documentation only; inference **not** enabled; see §24).
+- **Phase 7.1.3:** initial deployment — **closed** with live evidence (see §23.6). URL live; inference still disabled at that close.
+- **Phase 7.1.4.1:** inference activation preparation — **closed** (documentation only; see §24).
+- **Phase 7.1.4.2–7.1.4.3:** production inference enable + operator smoke — **closed** (see §25).
+- **Phase 7.1.4.4:** production acceptance review — **closed** (documentation only; see §26). No delivery blocker from smoke; README was the remaining Core submission blocker (§27).
+- **Phase 7.2.1:** README & documentation — **closed** (see §28). Submission README installed, fact-checked, and polished (availability notice, quotas, Gemma/Cloudflare rationale, TOC, screenshot, technical references). GitHub/repo access and clean-clone checks remain (**Phase 7.2.2** / §29).
 
 ## 4. Phase 4.3.5 — Closed (Rerank Experiment)
 Vector-only remains the runtime default (`POLICY_RETRIEVAL_RERANK_ENABLED=false`). Live baseline Hit@1/3 **0.75**, Hit@5 **1.0**, MRR **0.8125**; rerank worsened Hit@1/MRR under current labels. Weights not retuned against the four fixtures.
@@ -123,13 +126,13 @@ Live SSE validation had passed functionally, but `concat(text_delta) !== done.re
 ## 8. Provisioned Cloudflare Resources & Bindings
 Do **not** recreate/delete/remote-migrate without approval:
 - `AI`, `VECTORIZE` (`air-india-policies`), `DB` (`remote: false`).
-- Vars: `AI_INFERENCE_ENABLED: "false"`, `POLICY_RETRIEVAL_RERANK_ENABLED: "false"`, `DAILY_INFERENCE_LIMIT: "300"`.
+- Vars: `AI_INFERENCE_ENABLED: "true"`, `POLICY_RETRIEVAL_RERANK_ENABLED: "false"`, `DAILY_INFERENCE_LIMIT: "300"`.
 - Live RAG CLIs use `wrangler.rag-live.jsonc`.
 - **`npm run dev:ai`:** remote AI + Vectorize; D1 local; `AI_INFERENCE_ENABLED=true`; **`DAILY_INFERENCE_LIMIT=300`**.
 
 ### Daily inference quota
 - Env var `DAILY_INFERENCE_LIMIT` (positive integer, clamped **1..500** via `parseDailyInferenceLimit`; invalid → **300**).
-- Production/offline / `dev:ai` default **300**.
+- Production / offline / `dev:ai` default **300** (Phase 7.1.4.4 confirmation: **not** 200; UI `COUNTER_THRESHOLD=200` is character remaining only).
 
 ## 9. Key Files
 - `shared/chatSchema.ts` — `{ reply, sources?, flightResults? }` non-streaming contract.
@@ -507,8 +510,8 @@ Statuses: **implemented** · **partially implemented** · **pending** · **not a
 | LLM integration | **Implemented** | Workers AI Gemma 4 (`@cf/google/gemma-4-26b-a4b-it`); tool calling in `worker/services/llmService.ts` / `llmStreamService.ts` | Live path needs `dev:ai` or approved deploy + inference enabled |
 | Conversation context | **Implemented** | Request history in chat schema; multi-turn eval cases; Phase 5.3 human live follow-up (SIM-102, 1 inference) | History is text-only (cards not resent) by design |
 | Air India persona | **Implemented** | `worker/prompts/systemPrompt.ts` — Maharaja hospitality persona + independent-demo identity | Intentionally **not** claiming to be official Air India |
-| Live deployment | **Implemented** (shell) | Live URL https://airline-chatbot.eavellonl.workers.dev ; health 200; desktop UI passed; chat **503** until inference enabled | Core fully complete only after approved inference enable + smoke |
-| Documentation (README) | **Pending** | Required submission README sections **missing** — root `README.md` is still the stock Vite template. `PROJECT_STATUS.md` / `AGENTS.md` hold engineering truth but are not the exercise README | Core submission blocker |
+| Live deployment | **Implemented** | Live URL https://airline-chatbot.eavellonl.workers.dev ; health 200; inference enabled; production smoke §25–§26 | Repo access / clean-clone still pending (§28.3) |
+| Documentation (README) | **Implemented** | Submission README installed in Phase 7.2.1 (§28); English, reviewer-facing | GitHub visibility remains Phase 7.2.2 |
 
 ### 20.2 Expected (should complete)
 
@@ -591,13 +594,13 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 
 | Submission item | Status | Gap |
 |-----------------|--------|-----|
-| Live demo URL | **Implemented** | https://airline-chatbot.eavellonl.workers.dev (inference still off) |
+| Live demo URL | **Implemented** | https://airline-chatbot.eavellonl.workers.dev (inference on; smoked §25–§26) |
 | GitHub repository link | **Implemented** (link exists) | Confirm public **or** add `darielnoel@gmail.com` / `lreynaldoj@gmail.com` |
-| README — tech stack & why | **Pending** | Template only |
-| README — local setup | **Pending** | Template only |
-| README — Core / Expected / Bonus completed | **Pending** | Template only |
-| README — design decisions / trade-offs | **Pending** | Material exists in `PROJECT_STATUS.md` — must be distilled into README |
-| README — known limitations / future work | **Pending** | Same |
+| README — tech stack & why | **Implemented** | Phase 7.2.1 submission README |
+| README — local setup | **Implemented** | Mock `npm run dev` + optional `dev:ai` documented |
+| README — Core / Expected / Bonus completed | **Implemented** | Coverage table in README §7 |
+| README — design decisions / trade-offs | **Implemented** | README §9 |
+| README — known limitations / future work | **Implemented** | Quota, citations, reuse, clean-clone gap |
 | Reply email with Live + GitHub | **Pending** | Operator submission step |
 
 ### 20.11 Founder-interview code areas (must be explainable)
@@ -614,18 +617,19 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 
 ### 20.12 Essential remaining work only (do not expand scope)
 
-1. **Rewrite `README.md`** to the exact submission checklist (stack/why, setup, Core/Expected/Bonus, decisions, limitations). Distill from this file — no new features.  
-2. **Approved inference enable** on the Live URL (see §24) + minimal production smoke (§24.7); keep `DAILY_INFERENCE_LIMIT=300`.  
-3. **Repo access** — public repo or add the two exercise collaborators.  
+1. ~~**Rewrite `README.md`**~~ — **done** (Phase 7.2.1 / §28).  
+2. ~~Approved inference enable + minimal production smoke~~ — **done** (§25–§26); keep `DAILY_INFERENCE_LIMIT=300`.  
+3. **Repo access** — public repo or add the two exercise collaborators. **→ Phase 7.2.2**  
 4. **Optional but high-value:** human rubric pass on a small set of live-baseline turns (accuracy/relevance/grounding) using `MANUAL_REVIEW_RUBRIC.md` — still **not** new product scope.  
-5. **Optional docs hygiene:** add `.env.example` / `.dev.vars.example` describing non-secret vars for clean clone (no credentials).
+5. **Optional docs hygiene:** add `.env.example` / `.dev.vars.example` describing non-secret vars for clean clone (no credentials); clean-clone offline verification (**Phase 7.2.2**).
 
 **Out of scope for remaining work:** new intents, paid APIs, LangChain, re-ingest, rerank retune, UI redesign, LLM-as-judge, expanding the mock airline network.
 
 ### 20.13 Phase 6 closure verdict
 - **Product / engineering (Phases 1–6.5.2):** closed — Core AI features, Expected RAG/flights/intent, and most Bonus items are in the codebase with automated + operator-live evidence.  
-- **Acceptance (Phase 6.6):** closed as an audit — requirements mapped with evidence; submission blockers explicitly = **README** + **live URL** (+ collaborator/public access).  
-- **Exercise “Working Product” weight:** Live Demo URL exists; **Core is not fully submission-complete until inference is enabled and smoked** on that URL (+ README).
+- **Acceptance (Phase 6.6):** closed as an audit — requirements mapped with evidence; submission blockers were **README** + **live URL** (+ collaborator/public access).  
+- **Post–7.1.4.4:** live demo with inference is smoked.  
+- **Post–7.2.1:** submission README installed; **remaining Core submission process item is GitHub visibility/collaborators** (+ optional clean-clone) — Phase 7.2.2.
 
 ## 21. Phase 7.1.1 — Production Pre-deployment Audit (closed)
 **Scope:** inspect real codebase + live Cloudflare account state; produce a sequential deploy plan with exact commands, expected outputs, and required approvals.  
@@ -640,7 +644,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 | Build | `npm run build` → Vite + `@cloudflare/vite-plugin` emits `dist/airline_chatbot/index.js` + client assets; generated `dist/airline_chatbot/wrangler.json` points assets `directory` at `../client` |
 | Entry | `worker/index.ts` — Hono app: `GET /api/health`, chat routes, `/api/*` 404 JSON |
 | Deploy script | **None** in `package.json` (only `db:migrate:local`). Deploy = `npx wrangler deploy` after build (or Vite plugin deploy path) |
-| Worker on CF | **Live** at https://airline-chatbot.eavellonl.workers.dev (version `ad4514ea-…`; inference still off) |
+| Worker on CF | **Live** at https://airline-chatbot.eavellonl.workers.dev (7.1.1 audit saw `ad4514ea-…` inference-off; current smoked version `501ff97b-…` — §25) |
 
 ### 21.2 Bindings (preserve — do not recreate)
 | Binding | Resource | Account state (inspected) |
@@ -771,7 +775,7 @@ Expected: deploy success; health JSON `status: ok`; `POST /api/chat/stream` → 
 
 **Step 7 — Enable production inference** *(approval #4)*  
 Change committed or deploy-time var `AI_INFERENCE_ENABLED` to `"true"` (keep `DAILY_INFERENCE_LIMIT=300`, rerank `false`), redeploy.  
-Expected: chat accepts requests until 50 units; 51st → 429.
+Expected: chat accepts requests until **300** units; **301st** → 429. *(Completed in §25.)*
 
 **Step 8 — Production smoke (minimal quota)** *(approval #5)*  
 ```bash
@@ -1050,5 +1054,235 @@ Budget hint: prefer ≤ **~12–15** inference units total for the set below (po
 Abort smoke and emergency-disable if marker leaks, wrong Live host, or uncontrolled quota burn.
 
 ### 24.8 Phase 7.1.4.1 closure
-- Activation runbook + risks documented; production still **inference-off**.  
+- Activation runbook + risks documented; production still **inference-off** at that close.  
 - Next operator step (explicit approval required): §24.6.A → §24.7 smoke → README rewrite.
+
+## 25. Phase 7.1.4.2–7.1.4.3 — Inference enable + production smoke (closed; operator)
+
+**Evidence class:** **Human / manual** operator observations + remote D1 read. This review session did **not** re-run inference, redeploy, or capture SSE logs.
+
+### 25.1 Activation / deploy trail (from operator terminal)
+| Step | Evidence |
+|------|----------|
+| Inference enable | `wrangler.jsonc` `AI_INFERENCE_ENABLED` → `"true"`; build + `wrangler deploy` |
+| Interim deploy | Version `7dd91cc5-8a43-407a-9038-172835947f25` — inference **true**, limit still **`"50"`** (pre-raise) |
+| Limit + suggestions commit | `4dd0b9e` — `DAILY_INFERENCE_LIMIT` → **300**; EN/HI suggested questions updated |
+| Final smoke deploy | Version **`501ff97b-6e77-4900-9ec2-47a52736fd89`** — bindings: inference **true**, limit **`"300"`**, rerank **false** |
+| Live host | `https://airline-chatbot.eavellonl.workers.dev` |
+
+### 25.2 Production smoke results (manual; operator-reported)
+| # | Scenario | Result | Notes |
+|--:|----------|--------|-------|
+| 1 | General chat | **PASS** | Manual |
+| 2 | DEL→BOM flight search | **PASS** | Manual; simulated roster |
+| 3 | SIM-102 contextual follow-up | **PASS** | Manual; all **10** visible attributes correct |
+| 4 | Economy cabin baggage RAG | **PASS** | Manual; **7 kg**; **3** retrieved references shown |
+| 5 | Web check-in | **PARTIAL** | Expected answer content; **no displayed references** |
+| 6 | International baggage | **PASS** | Primary criteria (manual) |
+| 7 | Out-of-scope hotel booking | **PASS** | Manual abstention / out-of-scope handling |
+| 8 | Hindi cabin baggage | **PASS** | Primary criteria; localized reply + references |
+
+### 25.3 Quota observation
+| Item | Value | Class |
+|------|------:|-------|
+| Estimated smoke budget | **16** units | Planning estimate (1+1+1+3+3+3+1+3) |
+| Remote D1 `attempt_count` (UTC `2026-11-30`) | **17** | Read-only Wrangler D1 query (terminal) |
+| Delta | **+1** | Unexplained; see §26.5 — **not** a delivery blocker |
+
+## 26. Phase 7.1.4.4 — Production Acceptance Review (closed; docs only)
+
+**Scope:** review production smoke outcomes, missing web check-in references, corpus cross-checks, daily limit, suggested questions, limitations/risks, delivery-blocker decision.  
+**Constraints honored:** no application-code changes; no deploy; no inference; no re-ingest; no scope expansion.
+
+### 26.1 Evidence classes used in this review
+| Class | Used for |
+|-------|----------|
+| **Manual / human** | Operator smoke table (§25.2); SIM-102 attribute check; reference panel visibility |
+| **Automated (prior)** | Vitest suite history; live/mocked LLM eval baselines (keyword/`source_presence`/SSE — **not** claim-level accuracy) |
+| **Offline corpus check (this session)** | Read-only local `data/rag/chunks.json` (356) + `sources.json` + fixtures — **no** remote Vectorize query |
+| **Config evidence** | Committed `wrangler.jsonc` / `usageService.ts` / `suggestions.ts`; deploy binding dump in terminal |
+
+### 26.2 Missing web check-in references — evidence vs hypotheses
+**Observed (manual):** answer matched expected check-in window content; Knowledge Base references panel **not** shown.
+
+**Evidence (code + prior eval + corpus):**
+- Sources attach **only** when `[[maharaja_grounding:supported]]` **and** retrieval `status === 'ok'` (`resolvePolicyChatSources` / `llmStreamService` fail-closed on missing/invalid trailer).
+- Same smoke run attached **3** references for Economy cabin RAG → UI + source pipeline can work on production.
+- Local corpus contains answer-bearing chunk `faq-check-in:faq-check-in:faq:3:p0` (opens **48 hours**; international up to **2 hours**; domestic up to **1 hour**) — consistent with expected answer facts.
+- Prior automated live baseline `policy-web-checkin-window` **PASS** included `source_presence` (Phase 6.5) — capability exists; not a permanent retrieval hole.
+
+**Hypotheses (not proven without production SSE / `policy_grounding_resolved` logs):**
+1. Model omitted or malformed the grounding trailer → `groundingStatus: null` → sources omitted (**most plausible** given correct prose + fail-closed gate).
+2. Model emitted `insufficient` while still answering from passages.
+3. Retrieval returned passages whose URLs failed official-host filtering (unlikely if passages were used for a correct answer).
+4. Transient frontend omission (weaker: other policy turn showed refs in the same session).
+
+**Verdict:** **not a delivery blocker**. Residual UX/reliability issue of the intentional fail-closed citation gate; answer content was acceptable on primary smoke criteria.
+
+### 26.3 Additional baggage claims vs local corpus
+Offline validation against local `chunks.json` (restricted; gitignored — not republished here):
+
+| Claim / topic | Corpus support | Notes |
+|---------------|----------------|-------|
+| Economy cabin **7 kg / 15 lb** | **Supported** | `cabin-baggage:…:table:5:p0`; also Basic-fare FAQ mentions 7 kg cabin |
+| Cabin size limits (55/40/20 cm, 115 cm total) | **Supported** | Same cabin table chunk |
+| Domestic checked Economy by fare brand (e.g. Basic/Value **15 kg**, Classic **20 kg**, Flex **25 kg**) | **Supported** | `checked-baggage-allowance:…:table:2:p0` |
+| USA/Canada piece concept (e.g. Economy **two pieces up to 23 kg** India↔Canada) | **Supported** | `checked-baggage-usa-canada` tables |
+| Exercise sample “8 kg carry-on” | **Not a corpus requirement** | Illustrative exercise number; product must follow retrieved **7 kg** |
+
+International-baggage smoke **PASS on primary criteria** is consistent with indexed USA/Canada + checked-allowance material. This review did **not** re-score every spoken kg figure from the live reply (no transcript captured) — claim-level citation verification remains **pending human rubric** as before.
+
+### 26.4 Final daily inference limit — confirmation
+| Question | Finding |
+|----------|---------|
+| Is the final daily limit **200**? | **No** |
+| Final committed + production limit | **`DAILY_INFERENCE_LIMIT = 300`** |
+| Evidence | `wrangler.jsonc`, `worker/services/usageService.ts` default **300**, deploy binding dump `"300"`, commit `4dd0b9e` |
+| Where **200** appears | `ChatInput` `COUNTER_THRESHOLD = 200` — **character** remaining UI only; unrelated to inference quota |
+
+If the owner later wants a **200**-unit ceiling, that is a separate approved config change (out of scope for this frozen review).
+
+### 26.5 Suggested questions (final EN/HI)
+Source of truth: `src/config/suggestions.ts` (Welcome + Sidebar), deployed with version `501ff97b-…`.
+
+| id | English | Hindi |
+|----|---------|-------|
+| `baggage` | What is the cabin baggage allowance for Economy Class? | इकोनॉमी क्लास के लिए केबिन बैगेज की सीमा क्या है? |
+| `flights` | Find flights from Delhi to Mumbai tomorrow. | कल दिल्ली से मुंबई की उड़ानें खोजें। |
+| `web-checkin` | When does web check-in open and close? | वेब चेक-इन कब खुलता और बंद होता है? |
+
+Aligned with smoked intents (cabin RAG, DEL→BOM, web check-in window).
+
+### 26.6 Quota delta 17 vs 16
+**Evidence:** remote D1 row `2026-11-30` → `attempt_count = 17`.  
+**Hypotheses for +1 (unverified):** accidental duplicate send; concurrent public traffic after enable; an extra aborted/retried turn that still reserved; hotel/out-of-scope path costing more than the 1-unit planning assumption.  
+**Not a blocker** — well within the **300** ceiling; no uncontrolled burn observed in the reported smoke set.
+
+### 26.7 Limitations & remaining risks (acceptance snapshot)
+| Item | Severity | Notes |
+|------|----------|-------|
+| README still Vite template | **Resolved** in 7.2.1 (§28) | — |
+| Repo public / collaborator access | **Submission process** | Phase 7.2.2 |
+| Web check-in refs intermittently missing | Residual / non-blocking | Fail-closed trailer gate; see §26.2 |
+| Public shared daily quota (300), no IP/auth/CAPTCHA | Accepted risk | Owner decision §24.1 |
+| Content-reuse / no written Air India permission claim | Accepted residual | §24.2; extracts stay out of git |
+| Human claim-level rubric scores | Pending optional | `MANUAL_REVIEW_RUBRIC.md` |
+| Clean clone cannot rebuild remote D1 text without private `chunks.json` | Known | Document in README |
+| Model/latency variance | Known | Prior live eval outliers |
+
+### 26.8 Delivery-blocker decision
+| Issue | Delivery blocker? |
+|-------|-------------------|
+| Web check-in PARTIAL (no refs) | **No** |
+| Quota 17 vs 16 | **No** |
+| Limit is 300 not 200 | **No** (config truth confirmed) |
+| Smoke primary paths (chat, flights, SIM-102, cabin RAG EN/HI, international baggage primary, hotel OOS) | **Pass — no product blocker** |
+| README / GitHub submission packaging | **Was yes at 7.1.4.4 close** — README resolved in 7.2.1; GitHub access remains |
+
+**Phase 7.1.4.4 verdict:** production demo is **accepted for live-demo purposes** with documented residual citation UX risk. Proceed to **Phase 7.2 — README & GitHub Repository** (README done in 7.2.1; GitHub in 7.2.2).
+
+### 26.9 Phase 7.1.4.4 closure
+- Docs-only review complete; application code untouched this phase.  
+- Next: §27 handoff.
+
+## 27. Handoff — Phase 7.2 README & GitHub Repository
+
+### 27.1 Goal
+Replace stock `README.md` with the exercise submission README and ensure GitHub visibility (public or add required collaborators). No new product features.
+
+### 27.2 Inputs to distill (do not invent)
+- This file (`PROJECT_STATUS.md`) — architecture, phases, limits, Live URL, smoke §25–§26, limitations.
+- `AGENTS.md` — stack + hard constraints.
+- `data/rag/CONTENT_REUSE.md` — reuse / non-republication rules.
+- `data/eval/MANUAL_REVIEW_RUBRIC.md` — optional human scoring note.
+- Live Demo: `https://airline-chatbot.eavellonl.workers.dev` (version `501ff97b-6e77-4900-9ec2-47a52736fd89`).
+
+### 27.3 README checklist (from §20.9–§20.12)
+1. Project title + independent-demo disclaimer (not affiliated with Air India).  
+2. Stack & why (Workers, Workers AI Gemma 4, BGE-M3, Vectorize, D1, Vite/React, free-tier).  
+3. Setup: clone, `npm install`, `npm run dev` / `dev:ai`, Wrangler OAuth, no mandatory app API keys.  
+4. Core / Expected / Bonus mapping with honest status.  
+5. Live Demo URL + note that chat uses shared daily inference budget (**300** UTC).  
+6. Simulated flights clearly labeled; policy answers grounded in retrieved official pages.  
+7. EN/HI support; suggested starter questions.  
+8. Known limitations (quota sharing, citation fail-closed, content-reuse, clean-clone corpus gap, keyword eval ≠ semantic accuracy).  
+9. How to test offline (`npm test`, `npm run build`, mocked eval) vs live (consumes quota).  
+
+### 27.4 Explicit non-goals for 7.2
+No re-ingest, no rerank enable, no new intents, no paid APIs, no LangChain, no inference re-smoke unless owner requests, no lowering limit to 200 unless separately approved.
+
+### 27.5 Ready when
+- README rewritten and reviewed.  
+- Repo access satisfies exercise submission rules.  
+- Optional: `.env.example` describing non-secret vars only.
+
+## 28. Phase 7.2.1 — README & Documentation (closed)
+
+**Scope:** install + fact-check the English submission README, then apply final polish from the external exercise review.  
+**Constraints honored:** documentation only; no application-code / Wrangler / quota changes; no dependency install; no remote inference / re-ingest / deploy / commit / push.
+
+### 28.1 Install & fact-check (earlier 7.2.1 pass)
+| Action | Result |
+|--------|--------|
+| Replace root `README.md` | Stock Vite template replaced with reviewer-facing submission README (English) |
+| Fact-check scripts / bindings / paths | `package.json` scripts, `wrangler.jsonc` vars (`AI_INFERENCE_ENABLED=true`, `DAILY_INFERENCE_LIMIT=300`, rerank `false`), bindings, suggestions, repo map paths verified |
+| Fact-check corpus / fixtures / eval snapshots | 14 sources, 356 chunks, 30 flights / 6 airports; Hit@K/MRR and separate live LLM runs preserved |
+| Fact-check mock vs `dev:ai` | Default mock; `dev:ai` → remote AI + Vectorize, D1 local |
+| Latency wording | “~2.06 s” corrected to **~2.27 s** from preserved retrieval-eval report (`meanLatencyMs` 2271.75) |
+
+### 28.2 Final README polish
+| Change | Result |
+|--------|--------|
+| Live demo availability notice | Application 300 attempts + Cloudflare 10,000 Neurons; UTC reset; mock fallback |
+| Independent assessment disclaimer | Separate blockquote after availability; content-reuse caveats kept in RAG section |
+| Product screenshot | `docs/images/maharaja-demo.png` (desktop welcome screen; English UI) |
+| Why Cloudflare / Why Gemma 4 | Architecture rationale + LLM/embedding selection trade-offs |
+| Daily inference budget | Explicit dual-limit tables; typical attempt costs; no per-IP auth |
+| Smoke quota narrative | Simplified; detailed 17/16/≈2380 Neurons remain in §25–§26 only |
+| Evaluation readability | Phase numbers replaced with descriptive run names where practical; metrics unchanged |
+| TOC + Technical references | GitHub-compatible anchors verified; official docs + Air India site linked |
+
+### 28.3 Five mandatory README requirements
+| Requirement | Status |
+|-------------|--------|
+| Technology stack and rationale | **Satisfied** (table + Why Cloudflare / Why Gemma 4) |
+| Local development setup | **Satisfied** (mock + optional remote AI) |
+| Core / Expected / Bonus coverage | **Satisfied** |
+| Design decisions and trade-offs | **Satisfied** |
+| Known limitations and future improvements | **Satisfied** |
+
+### 28.4 Claims retained as historical / not re-verified this phase
+- Production smoke table (§25), Neuron dashboard ≈2,380 / 10,000, live Worker URL reachability.
+- Full offline suite “320 passing” as a freshly executed result (prior §22.2 + file/`it` counts).
+- Semantic accuracy / claim-level grounding remain pending human rubric.
+- Screenshot welcome suggestions may predate the final `suggestions.ts` cabin-baggage wording (still a clean English desktop welcome).
+
+### 28.5 Phase 7.2.1 closure
+- Submission README accepted and polished; Mermaid diagrams, simulated inventory, content-reuse caveat, no per-IP protection, and daily quota **300** preserved.  
+- Next: **Phase 7.2.2** — see §29.
+
+### 28.6 Final README optimization (readability pass)
+| Metric | Before | After |
+|--------|-------:|------:|
+| README words (approx.) | **4185** | **2361** (~44% reduction) |
+| README lines | **392** | **288** |
+| Supplementary | — | `docs/EVALUATION.md` (methodology / regression narrative; metrics still summarized in README) |
+
+Main README remains self-contained for all five mandatory exercise documentation requirements. Quota wording uses shared **300 AI attempts** (not messages). Ready for Phase 7.2.2.
+
+## 29. Handoff — Phase 7.2.2 GitHub Repository & Clean-clone Verification
+
+### 29.1 Goal
+Satisfy exercise repository visibility and confirm a clean clone can run the offline reviewer workflow. No product-feature work.
+
+### 29.2 Checklist
+| Item | Status |
+|------|--------|
+| GitHub public repo **or** add required collaborators (`darielnoel@gmail.com`, `lreynaldoj@gmail.com`) | **Pending** |
+| Clean-clone offline verification (`npm ci` → `npm test` / `lint` / `build` / mocked `eval:llm`) | **Pending** |
+| Confirm `docs/images/maharaja-demo.png` and `docs/EVALUATION.md` are committed with the README | **Pending** (present locally; commit with owner approval) |
+| Optional `.env.example` (non-secret mode flags only) | Optional |
+| Operator submission email (Live URL + GitHub link) | **Pending** |
+
+### 29.3 Explicit non-goals
+No re-ingest, no inference re-smoke, no quota change, no deploy, no paid APIs, no LangChain, no application-code expansion.
