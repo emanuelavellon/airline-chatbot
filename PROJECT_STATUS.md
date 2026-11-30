@@ -8,11 +8,11 @@
 - **Frontend:** React `19.3.1`, Vite `8.4.0`, TypeScript `6.0.3` (`strict: true`), Tailwind CSS `4.3.5`, `lucide-react`, `react-markdown` + `remark-gfm`.
 - **Backend:** Cloudflare Workers (`compatibility_date: "2026-11-28"`, `nodejs_compat`), `@cloudflare/vite-plugin` `1.70.2`, Wrangler `4.169.0`, Hono `4.13.23`, Zod `4.6.7`.
 - **AI & Data:** Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`, `@cf/baai/bge-m3`), Cloudflare D1, Cloudflare Vectorize (`air-india-policies`, 1024 dims, cosine).
-- **RAG pipeline:** collection → chunking → smoke → ingest → eval → rerank experiment → runtime retrieval → grounded answers & structured citations → backend SSE streaming → React streaming UI → **Phase 5.3 live streaming validation** → **Phase 6.1–6.5.2 evaluation & hardening** → **Phase 6.6 requirements acceptance audit** → **Phase 7.1.1 production pre-deployment audit** → **Phase 7.1.2.1 remote D1 migrations** → **Phase 7.1.2.2 D1 sync mechanism**.
+- **RAG pipeline:** collection → chunking → smoke → ingest → eval → rerank experiment → runtime retrieval → grounded answers & structured citations → backend SSE streaming → React streaming UI → **Phase 5.3 live streaming validation** → **Phase 6.1–6.5.2 evaluation & hardening** → **Phase 6.6 requirements acceptance audit** → **Phase 7.1.1–7.1.3 production prep & live deploy** → **Phase 7.1.4.1 inference activation preparation**.
 - **Testing & Linting:** Vitest `5.1.2`, ESLint `10.16.0`.
 
 ## 2. Current Architecture
-Single-origin Vite + Workers Static Assets stack. **Phases 1–6.6 complete**; **Phase 7.1.1–7.1.2.2** progress on production prep (product chat surface still frozen). Chat uses Gemma tool calling (`searchFlights` + `getFlightDetails` + `lookupAirlinePolicies`). Flight search/details replies are **deterministic EN/HI summaries** after allowlisted tools (1 inference); details prose no longer duplicates card attributes. Policy answers still use a second Gemma generation with grounding trailers (vector-only retrieval unchanged). The React UI consumes `POST /api/chat/stream` (SSE) with progressive text, Stop cancellation, knowledge-base references, and structured simulated flight cards without empty waiting bubbles. Non-streaming `POST /api/chat` remains available. `AI_INFERENCE_ENABLED` remains `"false"` in committed Wrangler config. Default D1 stays `remote: false` (local/dev). Existing Cloudflare resources: D1 `air-india-db` (remote migrations **0001–0003 applied**; corpus rows still empty until authorized sync) + Vectorize `air-india-policies` (356 vectors in namespace `air-india-policies-v1`). **Worker script `airline-chatbot` is not deployed yet.** Remote D1 corpus sync CLI is dry-run by default (`npm run rag:sync-d1`). **Submission blockers** (README rewrite + approved live deploy + authorized remote D1 content sync write) are documented in §20 / §21 / §22.
+Single-origin Vite + Workers Static Assets stack. **Phases 1–7.1.3 complete** for product + live shell deploy; **Phase 7.1.4.1** documents inference activation (not executed). Live Demo: **https://airline-chatbot.eavellonl.workers.dev** (version `ad4514ea-db8e-4a6a-9b0b-37c83e145b31`). Chat uses Gemma tool calling (`searchFlights` + `getFlightDetails` + `lookupAirlinePolicies`). Flight search/details replies are **deterministic EN/HI summaries** after allowlisted tools (1 inference); policy answers use grounded RAG. UI uses `POST /api/chat/stream` (SSE). **`AI_INFERENCE_ENABLED` remains `"false"`** on production (chat stream **503**); **`DAILY_INFERENCE_LIMIT=50`**. Remote D1 `air-india-db` holds **356/356** corpus rows; Vectorize `air-india-policies` / namespace `air-india-policies-v1` preserved. Auth: Wrangler OAuth + native Workers bindings — **no app API keys / mandatory `.env`**. **Remaining submission work:** enable inference (approved), smoke, README rewrite (§20.12 / §24).
 
 ## 3. Completed Phases
 - **Phases 1–4.3.3:** corpus ingest complete (356/356).
@@ -36,7 +36,10 @@ Single-origin Vite + Workers Static Assets stack. **Phases 1–6.6 complete**; *
 - **Phase 6.6:** requirements acceptance audit — **closed** (documentation only; see §20). Phase 6 product work is closed; essential submission work remains.
 - **Phase 7.1.1:** production pre-deployment audit — **closed** (documentation only; see §21). Functional scope frozen; no deploy / remote migration / re-ingest executed.
 - **Phase 7.1.2.1:** remote D1 migrations — **closed** (operator); `0001`–`0003` applied to existing `air-india-db` (see §22.1).
-- **Phase 7.1.2.2:** D1 synchronization mechanism — **closed offline** (see §22.2). Dry-run default; remote write gated; no remote write executed in this close.
+- **Phase 7.1.2.2:** D1 synchronization mechanism — **closed** (see §22.2–§22.3). Mechanism shipped offline; operator remote sync + verify completed (**356/356**).
+- **Phase 7.1.2:** remote D1 prep — **closed** (migrations + sync + verify; see §22).
+- **Phase 7.1.3:** initial deployment — **closed** with live evidence (see §23.6). URL live; inference still disabled.
+- **Phase 7.1.4.1:** inference activation preparation — **closed** (documentation only; inference **not** enabled; see §24).
 
 ## 4. Phase 4.3.5 — Closed (Rerank Experiment)
 Vector-only remains the runtime default (`POLICY_RETRIEVAL_RERANK_ENABLED=false`). Live baseline Hit@1/3 **0.75**, Hit@5 **1.0**, MRR **0.8125**; rerank worsened Hit@1/MRR under current labels. Weights not retuned against the four fixtures.
@@ -504,7 +507,7 @@ Statuses: **implemented** · **partially implemented** · **pending** · **not a
 | LLM integration | **Implemented** | Workers AI Gemma 4 (`@cf/google/gemma-4-26b-a4b-it`); tool calling in `worker/services/llmService.ts` / `llmStreamService.ts` | Live path needs `dev:ai` or approved deploy + inference enabled |
 | Conversation context | **Implemented** | Request history in chat schema; multi-turn eval cases; Phase 5.3 human live follow-up (SIM-102, 1 inference) | History is text-only (cards not resent) by design |
 | Air India persona | **Implemented** | `worker/prompts/systemPrompt.ts` — Maharaja hospitality persona + independent-demo identity | Intentionally **not** claiming to be official Air India |
-| Live deployment | **Pending** | Wrangler Static Assets worker ready; `AI_INFERENCE_ENABLED=false`, D1 `remote:false` in committed config; AGENTS.md forbids deploy without approval; no Live Demo URL in docs | Core submission blocker |
+| Live deployment | **Implemented** (shell) | Live URL https://airline-chatbot.eavellonl.workers.dev ; health 200; desktop UI passed; chat **503** until inference enabled | Core fully complete only after approved inference enable + smoke |
 | Documentation (README) | **Pending** | Required submission README sections **missing** — root `README.md` is still the stock Vite template. `PROJECT_STATUS.md` / `AGENTS.md` hold engineering truth but are not the exercise README | Core submission blocker |
 
 ### 20.2 Expected (should complete)
@@ -588,7 +591,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 
 | Submission item | Status | Gap |
 |-----------------|--------|-----|
-| Live demo URL | **Pending** | Not deployed / not recorded |
+| Live demo URL | **Implemented** | https://airline-chatbot.eavellonl.workers.dev (inference still off) |
 | GitHub repository link | **Implemented** (link exists) | Confirm public **or** add `darielnoel@gmail.com` / `lreynaldoj@gmail.com` |
 | README — tech stack & why | **Pending** | Template only |
 | README — local setup | **Pending** | Template only |
@@ -612,7 +615,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 ### 20.12 Essential remaining work only (do not expand scope)
 
 1. **Rewrite `README.md`** to the exact submission checklist (stack/why, setup, Core/Expected/Bonus, decisions, limitations). Distill from this file — no new features.  
-2. **Approved live deploy** — enable inference only with reviewed Wrangler/remote bindings; confirm Vectorize namespace + D1 migrations; obtain Live Demo URL; smoke-test Core scenarios on the URL.  
+2. **Approved inference enable** on the Live URL (see §24) + minimal production smoke (§24.7); keep `DAILY_INFERENCE_LIMIT=50`.  
 3. **Repo access** — public repo or add the two exercise collaborators.  
 4. **Optional but high-value:** human rubric pass on a small set of live-baseline turns (accuracy/relevance/grounding) using `MANUAL_REVIEW_RUBRIC.md` — still **not** new product scope.  
 5. **Optional docs hygiene:** add `.env.example` / `.dev.vars.example` describing non-secret vars for clean clone (no credentials).
@@ -622,7 +625,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 ### 20.13 Phase 6 closure verdict
 - **Product / engineering (Phases 1–6.5.2):** closed — Core AI features, Expected RAG/flights/intent, and most Bonus items are in the codebase with automated + operator-live evidence.  
 - **Acceptance (Phase 6.6):** closed as an audit — requirements mapped with evidence; submission blockers explicitly = **README** + **live URL** (+ collaborator/public access).  
-- **Exercise “Working Product” weight:** locally strong; **remote Live Demo still pending approval/deploy**, so Core is not fully submission-complete until that lands.
+- **Exercise “Working Product” weight:** Live Demo URL exists; **Core is not fully submission-complete until inference is enabled and smoked** on that URL (+ README).
 
 ## 21. Phase 7.1.1 — Production Pre-deployment Audit (closed)
 **Scope:** inspect real codebase + live Cloudflare account state; produce a sequential deploy plan with exact commands, expected outputs, and required approvals.  
@@ -637,7 +640,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 | Build | `npm run build` → Vite + `@cloudflare/vite-plugin` emits `dist/airline_chatbot/index.js` + client assets; generated `dist/airline_chatbot/wrangler.json` points assets `directory` at `../client` |
 | Entry | `worker/index.ts` — Hono app: `GET /api/health`, chat routes, `/api/*` 404 JSON |
 | Deploy script | **None** in `package.json` (only `db:migrate:local`). Deploy = `npx wrangler deploy` after build (or Vite plugin deploy path) |
-| Worker on CF | **Does not exist** (`deployments` / `versions` → API 10007). No Live Demo URL |
+| Worker on CF | **Live** at https://airline-chatbot.eavellonl.workers.dev (version `ad4514ea-…`; inference still off) |
 
 ### 21.2 Bindings (preserve — do not recreate)
 | Binding | Resource | Account state (inspected) |
@@ -787,14 +790,15 @@ npm run build && npx wrangler deploy
 Expected: chat 503 again; D1 + Vectorize data retained.
 
 ### 21.10 Blockers summary (concise)
-1. **Worker not deployed** — no Live Demo URL.  
-2. ~~**Remote D1 schema empty**~~ — **resolved in 7.1.2.1** (migrations applied).  
-3. **Remote D1 has no corpus text** — RAG hydrate impossible until authorized sync write; vectors alone insufficient.  
-4. ~~**No scripted remote-D1 content sync**~~ — **resolved in 7.1.2.2** (`rag:sync-d1*`; write still gated).  
-5. **Corpus ToS / reuse authorization** required before uploading extracts to remote D1.  
-6. **Inference disabled** in committed config.  
+1. ~~**Worker not deployed**~~ — **resolved** (https://airline-chatbot.eavellonl.workers.dev).  
+2. ~~**Remote D1 schema empty**~~ — **resolved in 7.1.2.1**.  
+3. ~~**Remote D1 has no corpus text**~~ — **resolved in 7.1.2** (356/356).  
+4. ~~**No scripted remote-D1 content sync**~~ — **resolved in 7.1.2.2**.  
+5. **Unresolved content-reuse risk** — remote D1 holds restricted extracts; **no claim of Air India written permission** (owner decision; see §24.2).  
+6. **Inference still disabled** on production (awaiting activation approval — §24).  
 7. **README** still template; **no** `.env.example`.  
-8. **Clean clone** cannot rebuild remote D1 text without private `chunks.json` (or re-collect under reuse rules).
+8. **Public quota exhaustion risk accepted** — global daily 50 with no IP/auth/CAPTCHA (owner decision; §24.1).  
+9. **Clean clone** cannot rebuild remote D1 text without private `chunks.json` (or re-collect under reuse rules).
 
 ### 21.11 Phase 7.1.1 closure
 - Audit complete; deploy plan documented.  
@@ -809,10 +813,9 @@ Applied to **existing** `air-india-db` (`542772bf-c421-4a40-bd1a-4b5eda070bfa`) 
 - `0002_rag_chunk_content.sql`
 - `0003_rag_ingest_pending_mutations.sql` (`pending_mutation_id`, `pending_vector_ids_json` on `rag_ingest_checkpoint`)
 
-Verified remote tables: `_cf_KV`, `d1_migrations`, `daily_inference_usage`, `rag_chunk_content`, `rag_ingest_checkpoint`, `sqlite_sequence`.  
-**Corpus rows still empty** until an authorized Phase 7.1.2.2 remote write.
+Verified remote tables: `_cf_KV`, `d1_migrations`, `daily_inference_usage`, `rag_chunk_content`, `rag_ingest_checkpoint`, `sqlite_sequence`.
 
-### 22.2 Phase 7.1.2.2 — D1 synchronization mechanism (closed offline)
+### 22.2 Phase 7.1.2.2 — D1 synchronization mechanism (closed)
 **Goal:** sync only the **356** production corpus chunks from local `data/rag/chunks.json` into remote `rag_chunk_content`, preserving chunk IDs, stable vector IDs (`v_${sha256…}`), content hashes, and namespace compatibility with Vectorize `air-india-policies-v1` — **without** embeddings or Vectorize mutations.
 
 #### Files
@@ -845,12 +848,207 @@ RAG_D1_REMOTE_SYNC_AUTHORIZED=true RAG_CORPUS_INGEST_AUTHORIZED=true \
 6. **Schema gate:** refuses sync if migration 0003 checkpoint columns are missing.
 7. **Logging:** `sanitizeSyncLogPayload` redacts `text` / `embeddingText` / similar keys; reports are identity-oriented; `d1-corpus-sync-report.json` gitignored.
 
-#### Offline verification (this close)
-`npm test` → **43** files / **320** tests · `npm run lint` → 0 · worker/scripts `tsc` → 0 · `npm run build` → ok.  
-**No** remote D1 write, re-embed, Vectorize mutation, deploy, or inference enable executed.
+#### Offline mechanism verification (implementation close)
+`npm test` → **43** files / **320** tests · `npm run lint` → 0 · worker/scripts `tsc` → 0 · `npm run build` → ok.
 
-#### Still required (operator; not executed here)
-1. Approve corpus text upload to remote D1.  
-2. Run authorized `--remote-write` then `--verify` (expect remote `COUNT(*)=356`, smoke rows 0).  
-3. Continue §21.9 Steps 5–8 (Vectorize verify optional, deploy, enable inference, smoke).  
-4. README rewrite (§20.12).
+### 22.3 Phase 7.1.2 — Operator sync + independent verify (closed)
+Remote corpus hydrate completed against **existing** `air-india-db` without re-embedding or Vectorize mutations:
+
+| Check | Result |
+|-------|--------|
+| Remote chunks | **356** |
+| Expected present | **356** |
+| Unchanged identities (idempotent) | **356** |
+| Missing chunks | **0** |
+| Hash mismatches | **0** |
+| Vector mismatches | **0** |
+| Smoke rows | **0** |
+| Additional embeddings / inference / Vectorize writes | **None** |
+
+### 22.4 Phase 7.1.2 closure
+- Migrations + sync mechanism + verified remote inventory complete.  
+- Next: initial Worker deploy prep (§23) then approved real deploy / inference enable / README (§20.12).
+
+## 23. Phase 7.1.3 — Initial Deployment (closed)
+Prep was dry-run first; operator then completed the real deploy. Inference remains disabled.
+
+### 23.1 Production config verified
+| Item | Verified value |
+|------|----------------|
+| Worker name | **`airline-chatbot`** (no `Verivant` references in repo/config/build) |
+| Source config | `wrangler.jsonc` → `main: worker/index.ts` |
+| Generated deploy config | `dist/airline_chatbot/wrangler.json` (Vite Cloudflare plugin redirect) |
+| Generated `main` | `index.js` (Worker bundle entry under `dist/airline_chatbot/`) |
+| Static assets | `assets.directory: "../client"` → **`dist/client`** (SPA + `run_worker_first` for `/api/*`) |
+| `AI_INFERENCE_ENABLED` | **`"false"`** (source + generated + dry-run bindings) |
+| `DAILY_INFERENCE_LIMIT` | **`"50"`** |
+| `POLICY_RETRIEVAL_RERANK_ENABLED` | **`"false"`** |
+| `DB` | existing `air-india-db` / `542772bf-c421-4a40-bd1a-4b5eda070bfa` |
+| `VECTORIZE` | existing `air-india-policies` |
+| `AI` | binding `AI` |
+
+### 23.2 Public asset hygiene
+`dist/client` contains only: `index.html`, `favicon.svg`, hashed CSS/JS, `.assetsignore`.  
+Probes: no `chunks.json` / `documents.json` / `data/rag` paths in client bundle; sample restricted corpus body text **absent** from client and Worker bundles; no `.env` / `.dev.vars` / local SQLite published as static assets.  
+(Worker bundle may contain **code identifiers** such as index/namespace constant names — not corpus extracts.)
+
+### 23.3 Build + Wrangler dry-run (executed)
+```bash
+npm run build
+npx wrangler deploy --dry-run
+```
+Dry-run used redirected config `dist/airline_chatbot/wrangler.json`, read **6** files from `dist/client`, upload size ~**407.7 KiB** gzip ~**97.6 KiB**, and reported bindings:
+
+- `env.DB (air-india-db)`  
+- `env.VECTORIZE (air-india-policies)`  
+- `env.AI`  
+- `AI_INFERENCE_ENABLED ("false")`  
+- `POLICY_RETRIEVAL_RERANK_ENABLED ("false")`  
+- `DAILY_INFERENCE_LIMIT ("50")`  
+
+Exited with `--dry-run: exiting now` (**no deploy**).
+
+### 23.4 Exact first real deploy + health checks (operator; requires approval)
+```bash
+# 1) Rebuild
+npm run build
+
+# 2) First production deploy (creates Worker script airline-chatbot)
+npx wrangler deploy
+
+# 3) Health (replace <subdomain> with the account workers.dev subdomain printed by deploy)
+curl -sS "https://airline-chatbot.<subdomain>.workers.dev/api/health"
+# Expected JSON: {"status":"ok","service":"maharaja-api","version":"0.1.0"}
+
+# 4) Confirm inference still disabled before enabling later
+curl -sS -X POST "https://airline-chatbot.<subdomain>.workers.dev/api/chat" \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"hello","language":"en"}'
+# Expected HTTP 503 body includes: AI inference is currently disabled.
+```
+
+Do **not** flip `AI_INFERENCE_ENABLED` until a separate explicit approval after the Live URL is recorded.
+
+### 23.5 Prep closure note
+Dry-run confirmed bindings/assets before the operator deploy recorded in §23.6.
+
+### 23.6 Live production evidence (operator + re-verified this session)
+| Item | Evidence |
+|------|----------|
+| Live URL | **https://airline-chatbot.eavellonl.workers.dev** |
+| Version ID | **`ad4514ea-db8e-4a6a-9b0b-37c83e145b31`** |
+| `GET /api/health` | **HTTP 200** → `{"status":"ok","service":"maharaja-api","version":"0.1.0"}` |
+| Desktop frontend visual | **Passed** (operator) |
+| `POST /api/chat/stream` | **HTTP 503** → `{"error":"AI inference is currently disabled."}` |
+| Remote D1 corpus | **356/356** rows (`SELECT COUNT(*) FROM rag_chunk_content`) |
+
+### 23.7 Phase 7.1.3 closure
+- Live shell deploy complete with inference off and D1 hydrated.  
+- Next: inference activation prep (§24) then approved enable + smoke; README (§20.12).
+
+## 24. Phase 7.1.4.1 — Inference Activation Preparation (closed; docs only)
+**Scope freeze:** no new product features, dependencies, IP rate limits, auth, CAPTCHA, or extra security infrastructure (owner decision).  
+**Constraints honored this phase:** no application-code changes; no deploy; inference **not** enabled; no remote inference executed; no re-ingest.
+
+### 24.1 Owner security / quota decisions
+| Decision | Implication |
+|----------|-------------|
+| No IP rate limiting / auth / CAPTCHA / extra security infra | Public Live Demo relies on **existing** safeguards only |
+| Keep global daily inference limit **50** | Fail-closed via D1 `daily_inference_usage` (`DAILY_LIMIT_EXCEEDED` → 429) |
+| **Accepted risk:** public quota exhaustion | Anyone who can hit `/api/chat*` can consume the shared UTC daily budget of **50** inference units until reset; demo may return 429 for all users after exhaustion. Owner accepts this for the free-tier assessment demo |
+
+**Existing safeguards retained (unchanged):** `AI_INFERENCE_ENABLED` gate; D1 daily quota fail-closed; per-isolate concurrency cap **4**; body ≤ 64 KiB; history limits; Zod validation; tool allowlists; marker sanitization; grounding gate; no frontend API keys.
+
+### 24.2 Content reuse risk (documented; no permission claimed)
+- Remote D1 stores restricted official-page extracts (`restricted_local_assessment_only`) for RAG hydrate.  
+- Owner proceeds **without** a separate Air India written-permission workflow.  
+- This document **does not claim** express written permission from Air India. Risk remains: Terms of Use restrict copying/storing/distributing website content.  
+- Mitigation already in place: substantial extracts stay **out of GitHub** (gitignore `chunks.json` / `documents.json` / HTML cache); not bundled in public static assets; UI prefers official `sourceUrl` links; independent-demo disclaimers retained.
+
+### 24.3 Auth model — Wrangler OAuth + native bindings (no app `.env`)
+| Concern | Production approach |
+|---------|---------------------|
+| Cloudflare access | Operator Wrangler **OAuth** on the deploying machine (not committed) |
+| AI / Vectorize / D1 | **Native Worker bindings** from `wrangler.jsonc` (`AI`, `VECTORIZE`→`air-india-policies`, `DB`→`air-india-db`) |
+| App API keys | **None** required for chat |
+| `.env` / `.dev.vars` | **Not mandatory**; gitignored if present. Config vars live in Wrangler `vars` |
+
+### 24.4 Production configuration check (this session; inference still off)
+| Item | Value |
+|------|-------|
+| Worker name | `airline-chatbot` |
+| Live host | `airline-chatbot.eavellonl.workers.dev` |
+| Deployed version | `ad4514ea-db8e-4a6a-9b0b-37c83e145b31` |
+| Committed `AI_INFERENCE_ENABLED` | `"false"` |
+| Committed `DAILY_INFERENCE_LIMIT` | `"50"` |
+| Committed rerank | `"false"` |
+| Bindings | existing `air-india-db` + `air-india-policies` + `AI` (preserve; do not recreate) |
+
+### 24.5 Remote daily usage check (read-only; no inference)
+UTC date checked: **2026-11-30**.
+
+```bash
+npx wrangler d1 execute air-india-db --remote --command \
+  "SELECT usage_date, attempt_count, updated_at FROM daily_inference_usage WHERE usage_date = '2026-11-30';"
+npx wrangler d1 execute air-india-db --remote --command \
+  "SELECT COUNT(*) AS corpus_rows FROM rag_chunk_content;"
+```
+
+| Result | Value |
+|--------|------:|
+| Today's `attempt_count` row | **absent** (0 usage for UTC day) |
+| Corpus rows | **356** |
+
+Headroom before activation smoke: **50 / 50** units available (subject to concurrent public traffic after enable).
+
+### 24.6 Exact activation / emergency disable / rollback
+> Execute only with explicit owner approval. Do **not** reset D1 usage counters.
+
+**A. Activate inference (keeps limit 50)**  
+```bash
+# 1) In wrangler.jsonc set:
+#    "AI_INFERENCE_ENABLED": "true"
+#    keep "DAILY_INFERENCE_LIMIT": "50"
+#    keep "POLICY_RETRIEVAL_RERANK_ENABLED": "false"
+npm run build
+npx wrangler deploy
+curl -sS "https://airline-chatbot.eavellonl.workers.dev/api/health"
+# Expect HTTP 200. Chat should no longer return the disabled 503.
+```
+
+**B. Emergency disable (kill-switch)**  
+```bash
+# Set wrangler.jsonc "AI_INFERENCE_ENABLED": "false"
+npm run build
+npx wrangler deploy
+curl -sS -X POST "https://airline-chatbot.eavellonl.workers.dev/api/chat/stream" \
+  -H 'Content-Type: application/json' -H 'Accept: text/event-stream' \
+  -d '{"message":"hello","language":"en"}'
+# Expect HTTP 503: AI inference is currently disabled.
+```
+
+**C. Rollback to known good shell version (inference off)**  
+```bash
+npx wrangler rollback ad4514ea-db8e-4a6a-9b0b-37c83e145b31
+# Or: npx wrangler rollback   # interactive/latest prior, if supported by CLI version
+curl -sS "https://airline-chatbot.eavellonl.workers.dev/api/health"
+```
+Preserves D1 + Vectorize data; does not delete indexes/databases.
+
+### 24.7 Minimal production smoke plan (after activation; not executed now)
+Budget hint: prefer ≤ **~12–15** inference units total for the set below (policy turns cost **3** each).
+
+| # | Scenario | How | Pass signals |
+|--:|----------|-----|--------------|
+| 1 | General chat | UI or `POST /api/chat/stream` EN hello | Progressive text or full reply; no 503 disabled |
+| 2 | Flight search | “Delhi to Mumbai tomorrow” (or DEL→BOM) | Simulated cards + roster; **1** inference |
+| 3 | Contextual follow-up | “What about the 9:30 flight?” | `getFlightDetails` / grounded SIM-102 path; **1** inference |
+| 4 | RAG policy | Cabin baggage economy allowance | Grounded answer; sources panel when supported; **3** inferences |
+| 5 | Streaming integrity | Watch SSE / UI growth | Status → deltas; Stop works; no empty waiting bubble |
+| 6 | Hindi | Cabin/policy in Hindi (e.g. cabin baggage) | Hindi reply; no channel/think leaks |
+
+Abort smoke and emergency-disable if marker leaks, wrong Live host, or uncontrolled quota burn.
+
+### 24.8 Phase 7.1.4.1 closure
+- Activation runbook + risks documented; production still **inference-off**.  
+- Next operator step (explicit approval required): §24.6.A → §24.7 smoke → README rewrite.

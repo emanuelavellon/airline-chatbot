@@ -1,4 +1,4 @@
-import { Info, SendHorizontal, Square } from 'lucide-react'
+import { SendHorizontal, Square } from 'lucide-react'
 import { useLayoutEffect, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { Translations } from '../i18n/translations'
 import { MAX_MESSAGE_LENGTH } from '../services/chatService'
@@ -67,9 +67,9 @@ export function ChatInput({
   }
 
   return (
-    <div className="border-t border-ivory-200 bg-ivory-50/95 px-4 pt-3 pb-4 backdrop-blur sm:px-6">
+    <div className="bg-linear-to-t from-ivory-100/90 via-ivory-50/95 to-ivory-50/80 px-3 pt-2 pb-3 sm:px-6 sm:pb-4">
       <form onSubmit={handleSubmit} className="mx-auto w-full max-w-3xl">
-        <div className="flex items-end gap-2 rounded-2xl border border-ivory-200 bg-white p-2 shadow-sm transition focus-within:border-gold-400 focus-within:ring-2 focus-within:ring-gold-300/50">
+        <div className="elevation-2 flex items-end gap-2 rounded-[1.75rem] bg-white p-2 pl-3 transition focus-within:ring-2 focus-within:ring-gold-300/60">
           <label htmlFor="chat-input" className="sr-only">
             {t.inputLabel}
           </label>
@@ -86,14 +86,14 @@ export function ChatInput({
             rows={1}
             aria-invalid={activeInputError !== null}
             aria-describedby="chat-input-hint"
-            className="max-h-50 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-[0.95rem] text-burgundy-950 placeholder:text-burgundy-900/40 focus:outline-none"
+            className="max-h-50 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 text-[0.95rem] leading-relaxed text-burgundy-950 placeholder:text-burgundy-900/40 focus:outline-none"
           />
           {canStop ? (
             <button
               type="submit"
               aria-label={t.stop}
               title={t.stop}
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-burgundy-800 text-ivory-50 shadow-sm transition hover:bg-burgundy-900"
+              className="state-layer elevation-1 flex size-11 shrink-0 items-center justify-center rounded-full bg-burgundy-800 text-ivory-50 transition hover:bg-burgundy-900"
             >
               <Square className="size-3.5 fill-current" aria-hidden="true" />
             </button>
@@ -103,14 +103,14 @@ export function ChatInput({
               disabled={!canSend}
               aria-label={t.send}
               title={t.send}
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-crimson-600 text-white shadow-sm transition hover:bg-burgundy-800 disabled:cursor-not-allowed disabled:bg-burgundy-900/20 disabled:shadow-none"
+              className="state-layer elevation-1 flex size-11 shrink-0 items-center justify-center rounded-full bg-crimson-600 text-white transition hover:bg-burgundy-800 disabled:cursor-not-allowed disabled:bg-burgundy-900/15 disabled:text-burgundy-900/35 disabled:shadow-none"
             >
               <SendHorizontal className="size-5" aria-hidden="true" />
             </button>
           )}
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-xs text-burgundy-900/60">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 text-xs text-burgundy-900/55">
           <span id="chat-input-hint" className="hidden sm:inline">
             {t.inputHint}
           </span>
@@ -126,11 +126,6 @@ export function ChatInput({
             )
           )}
         </div>
-
-        <p className="mt-1 flex items-start gap-1.5 px-1 text-[0.7rem] leading-snug text-burgundy-900/60">
-          <Info className="mt-px size-3.5 shrink-0 text-gold-600" aria-hidden="true" />
-          <span>{t.disclaimer}</span>
-        </p>
       </form>
     </div>
   )

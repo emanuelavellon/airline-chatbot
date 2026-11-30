@@ -1,4 +1,4 @@
-import { Luggage, PawPrint, Plane, Smartphone, type LucideIcon } from 'lucide-react'
+import { Luggage, Plane, Smartphone, type LucideIcon } from 'lucide-react'
 import type { Language } from '../types/chat'
 
 export interface Suggestion {
@@ -30,14 +30,6 @@ export const SUGGESTIONS: Suggestion[] = [
     text: {
       en: 'How does web check-in work?',
       hi: 'वेब चेक-इन कैसे काम करता है?',
-    },
-  },
-  {
-    id: 'pets',
-    icon: PawPrint,
-    text: {
-      en: 'Can I travel with a pet?',
-      hi: 'क्या मैं पालतू जानवर के साथ यात्रा कर सकता हूँ?',
     },
   },
 ]

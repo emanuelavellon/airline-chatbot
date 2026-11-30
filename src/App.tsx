@@ -83,11 +83,13 @@ export default function App() {
   const inputError =
     messages.length === 0 && errorCode !== null ? t.errors[errorCode] : null
 
+  const hasConversation = messages.length > 0 || isLoading
+
   return (
-    <div className="flex h-dvh overflow-hidden bg-ivory-50">
+    <div className="flex h-dvh overflow-hidden bg-ivory-100">
       <a
         href="#chat-input"
-        className="sr-only z-50 rounded-lg bg-burgundy-900 px-4 py-2 text-ivory-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-full bg-burgundy-900 px-4 py-2 text-ivory-50 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         {t.skipToInput}
       </a>
@@ -96,6 +98,7 @@ export default function App() {
         isOpen={isDesktop || isSidebarOpen}
         isDesktop={isDesktop}
         isLoading={isLoading}
+        showSuggestions={hasConversation}
         language={language}
         onClose={closeSidebar}
         onNewChat={handleNewChat}
@@ -104,12 +107,12 @@ export default function App() {
         t={t}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col" inert={isDrawerOpen}>
+      <div className="flex min-w-0 flex-1 flex-col bg-ivory-50" inert={isDrawerOpen}>
         <ChatHeader
           language={language}
           onLanguageChange={setLanguage}
           onClearConversation={handleNewChat}
-          canClear={messages.length > 0 || isLoading}
+          canClear={hasConversation}
           onOpenMenu={() => setIsSidebarOpen(true)}
           menuButtonRef={menuButtonRef}
           isMenuOpen={isDrawerOpen}

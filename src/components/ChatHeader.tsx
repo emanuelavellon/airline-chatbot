@@ -28,7 +28,7 @@ export function ChatHeader({
   t,
 }: ChatHeaderProps) {
   return (
-    <header className="flex items-center gap-3 border-b border-ivory-200 bg-white/80 px-3 py-3 backdrop-blur sm:px-6">
+    <header className="elevation-1 z-10 flex items-center gap-2 bg-white/90 px-2 py-2.5 backdrop-blur-md sm:gap-3 sm:px-5">
       <button
         ref={menuButtonRef}
         type="button"
@@ -36,7 +36,7 @@ export function ChatHeader({
         aria-label={t.openMenu}
         aria-controls="sidebar"
         aria-expanded={isMenuOpen}
-        className="rounded-lg p-2 text-burgundy-800 hover:bg-ivory-100 lg:hidden"
+        className="state-layer rounded-full p-2.5 text-burgundy-800 lg:hidden"
       >
         <Menu className="size-5" aria-hidden="true" />
       </button>
@@ -56,7 +56,7 @@ export function ChatHeader({
           </p>
           <p
             title={t.disclaimer}
-            className="mt-0.5 block max-w-[12rem] truncate rounded-full border border-gold-300 bg-gold-200/40 px-2 py-px text-[0.68rem] font-semibold tracking-wide text-gold-600 sm:max-w-none sm:w-fit"
+            className="mt-0.5 block max-w-[12rem] truncate rounded-full bg-burgundy-50 px-2.5 py-0.5 text-[0.68rem] font-semibold tracking-wide text-burgundy-800 sm:max-w-none sm:w-fit"
           >
             {t.demoBadge}
           </p>
@@ -71,7 +71,7 @@ export function ChatHeader({
         disabled={!canClear}
         aria-label={t.clearConversation}
         title={t.clearConversation}
-        className="rounded-lg p-2 text-burgundy-800 hover:bg-burgundy-50 hover:text-crimson-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
+        className="state-layer rounded-full p-2.5 text-burgundy-800 disabled:cursor-not-allowed disabled:opacity-30"
       >
         <Trash className="size-5" aria-hidden="true" />
       </button>

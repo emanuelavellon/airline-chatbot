@@ -17,7 +17,7 @@ export function LanguageSelector({ language, label, onChange }: LanguageSelector
       <div
         role="group"
         aria-label={label}
-        className="flex rounded-full border border-ivory-200 bg-ivory-100 p-0.5"
+        className="flex rounded-full bg-burgundy-50 p-1"
       >
         {LANGUAGES.map((code) => {
           const isActive = code === language
@@ -28,10 +28,10 @@ export function LanguageSelector({ language, label, onChange }: LanguageSelector
               lang={code}
               aria-pressed={isActive}
               onClick={() => onChange(code)}
-              className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+              className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
                 isActive
-                  ? 'bg-burgundy-800 text-ivory-50 shadow-sm'
-                  : 'text-burgundy-800 hover:bg-ivory-200'
+                  ? 'elevation-1 bg-burgundy-800 text-ivory-50'
+                  : 'state-layer text-burgundy-800'
               }`}
             >
               {LANGUAGE_NAMES[code]}
