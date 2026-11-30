@@ -116,12 +116,16 @@ Requests carry `message`, `language` (`en`/`hi`) and `history`. SSE emits typed 
 
 **Prerequisites:** Node.js 22 (developed on 22.19.0) and npm.
 
+To use the **deployed** application with live AI (no local setup), open the public demo: [https://airline-chatbot.eavellonl.workers.dev](https://airline-chatbot.eavellonl.workers.dev) ([API health](https://airline-chatbot.eavellonl.workers.dev/api/health)). Visitors do not authenticate; the Worker uses native Cloudflare bindings. Usage is subject to the shared daily inference budget described above.
+
+### Offline mock mode (recommended for code review)
+
 ```bash
 npm ci
 npm run dev
 ```
 
-Open the Vite URL (normally <http://localhost:5173>). Default **mock mode** needs no Cloudflare account, API keys, `.env` or restricted corpus—it exercises the UI only (not live model quality).
+Open the Vite URL (normally <http://localhost:5173>). Default **mock mode** is a local UI-only workflow: it does **not** connect to Workers AI, Vectorize or the production backend, and needs no Cloudflare account, API keys, `.env` file or restricted corpus. Mock replies are placeholders for interface testing, not evidence of live model or retrieval quality.
 
 ```bash
 npm test
@@ -134,7 +138,7 @@ npm run eval:llm
 
 ### Optional remote AI development
 
-Infrastructure-owner path (not required for source review). Needs an authorized Cloudflare account with Workers AI, the Vectorize index and matching D1 corpus rights; login alone does not grant the deployed demo’s data.
+Infrastructure-owner path (not required for source review). To run the **real** hosted AI backend from a local Vite session (`npm run dev:ai`), you must authenticate with Wrangler OAuth against a Cloudflare account that already has access to Workers AI and this project’s Vectorize/D1 resources:
 
 ```bash
 npx wrangler login
@@ -143,7 +147,7 @@ npm run db:migrate:local
 npm run dev:ai
 ```
 
-`dev:ai` uses remote AI + Vectorize with **local D1**. Wrangler OAuth lives outside the repo; production uses native `AI` / `VECTORIZE` / `DB` bindings (no app LLM keys). A clean clone lacks restricted corpus text, so full RAG is not available out of the box.
+`dev:ai` uses remote AI + Vectorize with **local D1**. The Wrangler session is stored outside the repository; production uses native `AI` / `VECTORIZE` / `DB` bindings (no application-managed LLM API keys). Logging in alone does not grant access to the deployed demo’s private corpus. A clean clone lacks restricted corpus text, so full RAG is not available out of the box.
 
 ## Deployment & resource management
 
