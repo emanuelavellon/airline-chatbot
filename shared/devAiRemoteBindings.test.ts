@@ -24,7 +24,7 @@ function baseOfflineConfig(): DevAiWranglerBindingConfig {
     vars: {
       AI_INFERENCE_ENABLED: 'false',
       POLICY_RETRIEVAL_RERANK_ENABLED: 'false',
-      DAILY_INFERENCE_LIMIT: '50',
+      DAILY_INFERENCE_LIMIT: '300',
     },
   }
 }
@@ -48,7 +48,7 @@ describe('applyDevAiRemoteBindingOverrides', () => {
     expect(config.vars?.AI_INFERENCE_ENABLED).toBe('true')
     expect(config.vars?.POLICY_RETRIEVAL_RERANK_ENABLED).toBe('false')
     expect(config.vars?.DAILY_INFERENCE_LIMIT).toBe(DEV_AI_DAILY_INFERENCE_LIMIT_VAR)
-    expect(config.vars?.DAILY_INFERENCE_LIMIT).toBe('150')
+    expect(config.vars?.DAILY_INFERENCE_LIMIT).toBe('300')
     expect(result).toEqual({
       aiRemote: true,
       vectorizeRemote: true,

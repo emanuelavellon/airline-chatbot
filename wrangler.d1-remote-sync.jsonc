@@ -8,7 +8,7 @@
     // Keep production chat inference disabled during remote D1 corpus sync.
     "AI_INFERENCE_ENABLED": "false",
     "POLICY_RETRIEVAL_RERANK_ENABLED": "false",
-    "DAILY_INFERENCE_LIMIT": "50"
+    "DAILY_INFERENCE_LIMIT": "300"
   },
   // Intentionally omit AI and VECTORIZE bindings so this config cannot embed or mutate vectors.
   "d1_databases": [

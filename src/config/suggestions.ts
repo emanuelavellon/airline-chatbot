@@ -12,24 +12,24 @@ export const SUGGESTIONS: Suggestion[] = [
     id: 'baggage',
     icon: Luggage,
     text: {
-      en: 'What is the checked baggage allowance?',
-      hi: 'चेक-इन सामान की सीमा क्या है?',
+      en: 'What is the cabin baggage allowance for Economy Class?',
+      hi: 'इकोनॉमी क्लास के लिए केबिन बैगेज की सीमा क्या है?',
     },
   },
   {
     id: 'flights',
     icon: Plane,
     text: {
-      en: 'Find flights from Delhi to Mumbai',
-      hi: 'दिल्ली से मुंबई की उड़ानें खोजें',
+      en: 'Find flights from Delhi to Mumbai tomorrow.',
+      hi: 'कल दिल्ली से मुंबई की उड़ानें खोजें।',
     },
   },
   {
     id: 'web-checkin',
     icon: Smartphone,
     text: {
-      en: 'How does web check-in work?',
-      hi: 'वेब चेक-इन कैसे काम करता है?',
+      en: 'When does web check-in open and close?',
+      hi: 'वेब चेक-इन कब खुलता और बंद होता है?',
     },
   },
 ]

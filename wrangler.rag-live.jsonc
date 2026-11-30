@@ -8,7 +8,7 @@
     // Keep production chat inference disabled during RAG live smoke/ingest.
     "AI_INFERENCE_ENABLED": "false",
     "POLICY_RETRIEVAL_RERANK_ENABLED": "false",
-    "DAILY_INFERENCE_LIMIT": "50"
+    "DAILY_INFERENCE_LIMIT": "300"
   },
   "ai": {
     "binding": "AI",

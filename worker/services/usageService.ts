@@ -1,8 +1,8 @@
 /** Production / offline default when `DAILY_INFERENCE_LIMIT` is unset or invalid. */
-export const DAILY_INFERENCE_LIMIT = 50 as const
+export const DAILY_INFERENCE_LIMIT = 300 as const
 
-/** Elevated local `npm run dev:ai` budget (Neurons headroom; still free-tier safe). */
-export const DEV_AI_DAILY_INFERENCE_LIMIT = 150 as const
+/** Local `npm run dev:ai` budget (aligned with production; still within clamp max 500). */
+export const DEV_AI_DAILY_INFERENCE_LIMIT = 300 as const
 
 /** Inclusive bounds for configurable daily inference units (Gemma + embeds). */
 export const MIN_DAILY_INFERENCE_LIMIT = 1 as const

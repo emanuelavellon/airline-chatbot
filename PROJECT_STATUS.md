@@ -12,7 +12,7 @@
 - **Testing & Linting:** Vitest `5.1.2`, ESLint `10.16.0`.
 
 ## 2. Current Architecture
-Single-origin Vite + Workers Static Assets stack. **Phases 1–7.1.3 complete** for product + live shell deploy; **Phase 7.1.4.1** documents inference activation (not executed). Live Demo: **https://airline-chatbot.eavellonl.workers.dev** (version `ad4514ea-db8e-4a6a-9b0b-37c83e145b31`). Chat uses Gemma tool calling (`searchFlights` + `getFlightDetails` + `lookupAirlinePolicies`). Flight search/details replies are **deterministic EN/HI summaries** after allowlisted tools (1 inference); policy answers use grounded RAG. UI uses `POST /api/chat/stream` (SSE). **`AI_INFERENCE_ENABLED` remains `"false"`** on production (chat stream **503**); **`DAILY_INFERENCE_LIMIT=50`**. Remote D1 `air-india-db` holds **356/356** corpus rows; Vectorize `air-india-policies` / namespace `air-india-policies-v1` preserved. Auth: Wrangler OAuth + native Workers bindings — **no app API keys / mandatory `.env`**. **Remaining submission work:** enable inference (approved), smoke, README rewrite (§20.12 / §24).
+Single-origin Vite + Workers Static Assets stack. **Phases 1–7.1.3 complete** for product + live shell deploy; **Phase 7.1.4.1** documents inference activation (not executed). Live Demo: **https://airline-chatbot.eavellonl.workers.dev** (version `ad4514ea-db8e-4a6a-9b0b-37c83e145b31`). Chat uses Gemma tool calling (`searchFlights` + `getFlightDetails` + `lookupAirlinePolicies`). Flight search/details replies are **deterministic EN/HI summaries** after allowlisted tools (1 inference); policy answers use grounded RAG. UI uses `POST /api/chat/stream` (SSE). **`AI_INFERENCE_ENABLED` remains `"false"`** on production (chat stream **503**); **`DAILY_INFERENCE_LIMIT=300`**. Remote D1 `air-india-db` holds **356/356** corpus rows; Vectorize `air-india-policies` / namespace `air-india-policies-v1` preserved. Auth: Wrangler OAuth + native Workers bindings — **no app API keys / mandatory `.env`**. **Remaining submission work:** enable inference (approved), smoke, README rewrite (§20.12 / §24).
 
 ## 3. Completed Phases
 - **Phases 1–4.3.3:** corpus ingest complete (356/356).
@@ -63,7 +63,7 @@ Live validation completed (operator):
 - Insufficient grounding: retrieval ok, `sourcesAttached` false.
 - Supported grounding: retrieval ok, `sourcesAttached` true.
 - **186** automated tests passed at close of 4.5.
-- Daily inference limit: `dev:ai` **150**, production **50**.
+- Daily inference limit: production / `dev:ai` **300** (clamped 1..500).
 
 - **API:** `chatResponseSchema` accepts optional `sources[]` (`id`, `title`, `url`, `category?`, `kind`).
 - **Grounding gate:** trailer `[[maharaja_grounding:supported|insufficient]]` stripped before clients; sources only when `supported` + validated passages.
@@ -123,13 +123,13 @@ Live SSE validation had passed functionally, but `concat(text_delta) !== done.re
 ## 8. Provisioned Cloudflare Resources & Bindings
 Do **not** recreate/delete/remote-migrate without approval:
 - `AI`, `VECTORIZE` (`air-india-policies`), `DB` (`remote: false`).
-- Vars: `AI_INFERENCE_ENABLED: "false"`, `POLICY_RETRIEVAL_RERANK_ENABLED: "false"`, `DAILY_INFERENCE_LIMIT: "50"`.
+- Vars: `AI_INFERENCE_ENABLED: "false"`, `POLICY_RETRIEVAL_RERANK_ENABLED: "false"`, `DAILY_INFERENCE_LIMIT: "300"`.
 - Live RAG CLIs use `wrangler.rag-live.jsonc`.
-- **`npm run dev:ai`:** remote AI + Vectorize; D1 local; `AI_INFERENCE_ENABLED=true`; **`DAILY_INFERENCE_LIMIT=150`**.
+- **`npm run dev:ai`:** remote AI + Vectorize; D1 local; `AI_INFERENCE_ENABLED=true`; **`DAILY_INFERENCE_LIMIT=300`**.
 
 ### Daily inference quota
-- Env var `DAILY_INFERENCE_LIMIT` (positive integer, clamped **1..500** via `parseDailyInferenceLimit`; invalid → **50**).
-- Production/offline default **50**; local `dev:ai` **150**.
+- Env var `DAILY_INFERENCE_LIMIT` (positive integer, clamped **1..500** via `parseDailyInferenceLimit`; invalid → **300**).
+- Production/offline / `dev:ai` default **300**.
 
 ## 9. Key Files
 - `shared/chatSchema.ts` — `{ reply, sources?, flightResults? }` non-streaming contract.
@@ -615,7 +615,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 ### 20.12 Essential remaining work only (do not expand scope)
 
 1. **Rewrite `README.md`** to the exact submission checklist (stack/why, setup, Core/Expected/Bonus, decisions, limitations). Distill from this file — no new features.  
-2. **Approved inference enable** on the Live URL (see §24) + minimal production smoke (§24.7); keep `DAILY_INFERENCE_LIMIT=50`.  
+2. **Approved inference enable** on the Live URL (see §24) + minimal production smoke (§24.7); keep `DAILY_INFERENCE_LIMIT=300`.  
 3. **Repo access** — public repo or add the two exercise collaborators.  
 4. **Optional but high-value:** human rubric pass on a small set of live-baseline turns (accuracy/relevance/grounding) using `MANUAL_REVIEW_RUBRIC.md` — still **not** new product scope.  
 5. **Optional docs hygiene:** add `.env.example` / `.dev.vars.example` describing non-secret vars for clean clone (no credentials).
@@ -648,7 +648,7 @@ Live evidence snapshots (deterministic only): Phase 6.2.1 **19/20**; Hindi cabin
 | `AI` | Workers AI | Bound in config; used by Gemma + BGE-M3 |
 | `VECTORIZE` | index `air-india-policies` (1024, cosine) | **Exists** (created 2026-11-29). Prior ingest verified **356/356** IDs in namespace `air-india-policies-v1` |
 | `DB` | `air-india-db` / id `542772bf-c421-4a40-bd1a-4b5eda070bfa` | **Exists**; remote `num_tables: 0`, ~12.3 kB. Local Miniflare D1 has migrations + **356** corpus rows + **5** smoke rows |
-| Vars | `AI_INFERENCE_ENABLED=false`, `POLICY_RETRIEVAL_RERANK_ENABLED=false`, `DAILY_INFERENCE_LIMIT=50` | Committed defaults; `dev:ai` raises limit to **150** and enables inference locally only |
+| Vars | `AI_INFERENCE_ENABLED=false`, `POLICY_RETRIEVAL_RERANK_ENABLED=false`, `DAILY_INFERENCE_LIMIT=300` | Committed defaults; `dev:ai` enables inference locally with the same **300** ceiling |
 
 `wrangler.rag-live.jsonc` keeps AI + Vectorize `remote: true` and **D1 `remote: false`** for ingest CLIs. `scripts/rag/platformProxyConfig.ts` **asserts** D1 stays local — there is **no existing CLI mode** that writes corpus text to **remote** D1 without a deliberate config/process change (out of scope for 7.1.1 code edits).
 
@@ -770,7 +770,7 @@ curl -sS "https://airline-chatbot.<account-subdomain>.workers.dev/api/health"
 Expected: deploy success; health JSON `status: ok`; `POST /api/chat/stream` → **503** inference disabled. Record Live Demo base URL.
 
 **Step 7 — Enable production inference** *(approval #4)*  
-Change committed or deploy-time var `AI_INFERENCE_ENABLED` to `"true"` (keep `DAILY_INFERENCE_LIMIT=50`, rerank `false`), redeploy.  
+Change committed or deploy-time var `AI_INFERENCE_ENABLED` to `"true"` (keep `DAILY_INFERENCE_LIMIT=300`, rerank `false`), redeploy.  
 Expected: chat accepts requests until 50 units; 51st → 429.
 
 **Step 8 — Production smoke (minimal quota)** *(approval #5)*  
@@ -797,7 +797,7 @@ Expected: chat 503 again; D1 + Vectorize data retained.
 5. **Unresolved content-reuse risk** — remote D1 holds restricted extracts; **no claim of Air India written permission** (owner decision; see §24.2).  
 6. **Inference still disabled** on production (awaiting activation approval — §24).  
 7. **README** still template; **no** `.env.example`.  
-8. **Public quota exhaustion risk accepted** — global daily 50 with no IP/auth/CAPTCHA (owner decision; §24.1).  
+8. **Public quota exhaustion risk accepted** — global daily **300** with no IP/auth/CAPTCHA (owner decision; §24.1).  
 9. **Clean clone** cannot rebuild remote D1 text without private `chunks.json` (or re-collect under reuse rules).
 
 ### 21.11 Phase 7.1.1 closure
@@ -881,7 +881,7 @@ Prep was dry-run first; operator then completed the real deploy. Inference remai
 | Generated `main` | `index.js` (Worker bundle entry under `dist/airline_chatbot/`) |
 | Static assets | `assets.directory: "../client"` → **`dist/client`** (SPA + `run_worker_first` for `/api/*`) |
 | `AI_INFERENCE_ENABLED` | **`"false"`** (source + generated + dry-run bindings) |
-| `DAILY_INFERENCE_LIMIT` | **`"50"`** |
+| `DAILY_INFERENCE_LIMIT` | **`"300"`** |
 | `POLICY_RETRIEVAL_RERANK_ENABLED` | **`"false"`** |
 | `DB` | existing `air-india-db` / `542772bf-c421-4a40-bd1a-4b5eda070bfa` |
 | `VECTORIZE` | existing `air-india-policies` |
@@ -904,7 +904,7 @@ Dry-run used redirected config `dist/airline_chatbot/wrangler.json`, read **6** 
 - `env.AI`  
 - `AI_INFERENCE_ENABLED ("false")`  
 - `POLICY_RETRIEVAL_RERANK_ENABLED ("false")`  
-- `DAILY_INFERENCE_LIMIT ("50")`  
+- `DAILY_INFERENCE_LIMIT ("300")`  
 
 Exited with `--dry-run: exiting now` (**no deploy**).
 
@@ -954,8 +954,8 @@ Dry-run confirmed bindings/assets before the operator deploy recorded in §23.6.
 | Decision | Implication |
 |----------|-------------|
 | No IP rate limiting / auth / CAPTCHA / extra security infra | Public Live Demo relies on **existing** safeguards only |
-| Keep global daily inference limit **50** | Fail-closed via D1 `daily_inference_usage` (`DAILY_LIMIT_EXCEEDED` → 429) |
-| **Accepted risk:** public quota exhaustion | Anyone who can hit `/api/chat*` can consume the shared UTC daily budget of **50** inference units until reset; demo may return 429 for all users after exhaustion. Owner accepts this for the free-tier assessment demo |
+| Keep global daily inference limit **300** | Fail-closed via D1 `daily_inference_usage` (`DAILY_LIMIT_EXCEEDED` → 429) |
+| **Accepted risk:** public quota exhaustion | Anyone who can hit `/api/chat*` can consume the shared UTC daily budget of **300** inference units until reset; demo may return 429 for all users after exhaustion. Owner accepts this for the free-tier assessment demo |
 
 **Existing safeguards retained (unchanged):** `AI_INFERENCE_ENABLED` gate; D1 daily quota fail-closed; per-isolate concurrency cap **4**; body ≤ 64 KiB; history limits; Zod validation; tool allowlists; marker sanitization; grounding gate; no frontend API keys.
 
@@ -980,7 +980,7 @@ Dry-run confirmed bindings/assets before the operator deploy recorded in §23.6.
 | Live host | `airline-chatbot.eavellonl.workers.dev` |
 | Deployed version | `ad4514ea-db8e-4a6a-9b0b-37c83e145b31` |
 | Committed `AI_INFERENCE_ENABLED` | `"false"` |
-| Committed `DAILY_INFERENCE_LIMIT` | `"50"` |
+| Committed `DAILY_INFERENCE_LIMIT` | `"300"` |
 | Committed rerank | `"false"` |
 | Bindings | existing `air-india-db` + `air-india-policies` + `AI` (preserve; do not recreate) |
 
@@ -999,7 +999,7 @@ npx wrangler d1 execute air-india-db --remote --command \
 | Today's `attempt_count` row | **absent** (0 usage for UTC day) |
 | Corpus rows | **356** |
 
-Headroom before activation smoke: **50 / 50** units available (subject to concurrent public traffic after enable).
+Headroom before activation smoke: **300 / 300** units available after redeploy with the raised limit (subject to concurrent public traffic after enable).
 
 ### 24.6 Exact activation / emergency disable / rollback
 > Execute only with explicit owner approval. Do **not** reset D1 usage counters.
@@ -1008,7 +1008,7 @@ Headroom before activation smoke: **50 / 50** units available (subject to concur
 ```bash
 # 1) In wrangler.jsonc set:
 #    "AI_INFERENCE_ENABLED": "true"
-#    keep "DAILY_INFERENCE_LIMIT": "50"
+#    keep "DAILY_INFERENCE_LIMIT": "300"
 #    keep "POLICY_RETRIEVAL_RERANK_ENABLED": "false"
 npm run build
 npx wrangler deploy

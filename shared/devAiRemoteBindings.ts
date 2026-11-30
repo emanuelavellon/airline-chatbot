@@ -10,8 +10,8 @@
  * Mutate the existing binding in place (and do not return a merge object).
  */
 
-/** Local `dev:ai` daily quota (string form for Wrangler vars). Production stays at 50. */
-export const DEV_AI_DAILY_INFERENCE_LIMIT_VAR = '150' as const
+/** Local `dev:ai` daily quota (string form for Wrangler vars). Matches production default. */
+export const DEV_AI_DAILY_INFERENCE_LIMIT_VAR = '300' as const
 
 export type DevAiWranglerBindingConfig = {
   ai?: { binding?: string; remote?: boolean }

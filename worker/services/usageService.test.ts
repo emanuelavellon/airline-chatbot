@@ -46,7 +46,10 @@ function createSimulatedD1(initialCounts: Record<string, number> = {}) {
 describe('parseDailyInferenceLimit', () => {
   it('accepts bounded positive integers and string digits', () => {
     expect(parseDailyInferenceLimit(50)).toBe(50)
-    expect(parseDailyInferenceLimit(150)).toBe(DEV_AI_DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit(300)).toBe(DAILY_INFERENCE_LIMIT)
+    expect(parseDailyInferenceLimit(DEV_AI_DAILY_INFERENCE_LIMIT)).toBe(
+      DEV_AI_DAILY_INFERENCE_LIMIT,
+    )
     expect(parseDailyInferenceLimit('150')).toBe(150)
     expect(parseDailyInferenceLimit(' 75 ')).toBe(75)
     expect(parseDailyInferenceLimit(MIN_DAILY_INFERENCE_LIMIT)).toBe(1)
@@ -73,7 +76,7 @@ describe('usageService (mocked D1 unit tests)', () => {
     expect(getUtcUsageDate(new Date('2026-11-29T00:00:00.000Z'))).toBe('2026-11-29')
   })
 
-  it('reserves up to DAILY_INFERENCE_LIMIT (50) attempts and rejects the 51st', async () => {
+  it('reserves up to DAILY_INFERENCE_LIMIT attempts and rejects the next', async () => {
     const { db, capturedQueries } = createSimulatedD1()
     const fixedNow = new Date('2026-11-28T12:00:00.000Z')
 
@@ -82,7 +85,7 @@ describe('usageService (mocked D1 unit tests)', () => {
       expect(reservation).toEqual({
         usageDate: '2026-11-28',
         attemptCount: i,
-        dailyLimit: 50,
+        dailyLimit: DAILY_INFERENCE_LIMIT,
       })
     }
 
@@ -115,7 +118,9 @@ describe('usageService (mocked D1 unit tests)', () => {
   })
 
   it('enforces atomic reservation under concurrent requests at the quota boundary', async () => {
-    const { db, counts } = createSimulatedD1({ '2026-11-28': 48 })
+    const { db, counts } = createSimulatedD1({
+      '2026-11-28': DAILY_INFERENCE_LIMIT - 2,
+    })
     const fixedNow = new Date('2026-11-28T18:30:00Z')
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -128,7 +133,7 @@ describe('usageService (mocked D1 unit tests)', () => {
 
     expect(fulfilled).toHaveLength(2)
     expect(rejected).toHaveLength(8)
-    expect(counts.get('2026-11-28')).toBe(50)
+    expect(counts.get('2026-11-28')).toBe(DAILY_INFERENCE_LIMIT)
 
     warnSpy.mockRestore()
   })
@@ -169,34 +174,35 @@ describe('usageService (mocked D1 unit tests)', () => {
     errorSpy.mockRestore()
   })
 
-  it('respects a configured dailyLimit (e.g. dev:ai 150) without resetting existing counters', async () => {
+  it('respects a configured dailyLimit without resetting existing counters', async () => {
+    const configuredLimit = 150
     const { db, counts, capturedQueries } = createSimulatedD1({ '2026-11-29': 44 })
     const fixedNow = new Date('2026-11-29T12:00:00.000Z')
 
     const reservation = await reserveDailyInferenceAttempt(db, {
       now: fixedNow,
-      dailyLimit: DEV_AI_DAILY_INFERENCE_LIMIT,
+      dailyLimit: configuredLimit,
     })
     expect(reservation).toEqual({
       usageDate: '2026-11-29',
       attemptCount: 45,
-      dailyLimit: 150,
+      dailyLimit: configuredLimit,
     })
     expect(counts.get('2026-11-29')).toBe(45)
-    expect(capturedQueries.at(-1)?.params[2]).toBe(150)
+    expect(capturedQueries.at(-1)?.params[2]).toBe(configuredLimit)
 
-    // Existing counter continues under the higher ceiling (no reset).
-    for (let count = 46; count <= 150; count += 1) {
+    // Existing counter continues under the configured ceiling (no reset).
+    for (let count = 46; count <= configuredLimit; count += 1) {
       const next = await reserveDailyInferenceAttempt(db, {
         now: fixedNow,
-        dailyLimit: 150,
+        dailyLimit: configuredLimit,
       })
       expect(next.attemptCount).toBe(count)
     }
 
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(
-      reserveDailyInferenceAttempt(db, { now: fixedNow, dailyLimit: 150 }),
+      reserveDailyInferenceAttempt(db, { now: fixedNow, dailyLimit: configuredLimit }),
     ).rejects.toMatchObject({ code: 'DAILY_LIMIT_EXCEEDED' })
     warnSpy.mockRestore()
   })
@@ -210,6 +216,6 @@ describe('usageService (mocked D1 unit tests)', () => {
       dailyLimit: 0,
     })
     expect(reservation.dailyLimit).toBe(DAILY_INFERENCE_LIMIT)
-    expect(capturedQueries[0]?.params[2]).toBe(50)
+    expect(capturedQueries[0]?.params[2]).toBe(DAILY_INFERENCE_LIMIT)
   })
 })
