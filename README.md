@@ -46,28 +46,6 @@ Does not book flights/hotels, access passenger accounts, or provide live trackin
 
 ## Architecture & technology stack
 
-```mermaid
-flowchart TD
-    UI[React web client] -->|HTTPS chat + recent history| API[Hono API / Cloudflare Worker]
-    API --> VALID[Schema validation and inference gate]
-    VALID --> ROUTE[Gemma 4 routing and tool selection]
-    QUOTA[(D1 atomic daily quota)] -.->|Account for each AI attempt| ROUTE
-    ROUTE -->|General conversation| DIRECT[Text response]
-    ROUTE -->|Flight search or details| FLIGHT[Validated flight tools]
-    FLIGHT --> FIXTURE[(Simulated flight fixtures)]
-    FLIGHT --> CARDS[Deterministic summary and structured cards]
-    ROUTE -->|Policy question| EMB[BGE-M3 query embedding]
-    EMB --> VEC[(Vectorize cosine index)]
-    VEC -->|Chunk identifiers| D1[(D1 chunk content)]
-    D1 -->|Bounded policy excerpts| GEN[Gemma 4 grounded answer]
-    QUOTA -.->|Account for AI attempts| EMB
-    QUOTA -.->|Account for AI attempts| GEN
-    DIRECT --> OUT[SSE or JSON response]
-    CARDS --> OUT
-    GEN --> OUT
-    OUT -->|Text, cards, references or errors| UI
-```
-
 Frontend and API ship as one Cloudflare Worker with static assets (same-origin). The Worker owns models, tools, retrieval and quota; the browser owns presentation and conversation state.
 
 | Component | Technology | Why |
