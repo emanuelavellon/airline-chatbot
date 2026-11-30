@@ -7,8 +7,16 @@
  */
 
 import { z } from 'zod'
+import {
+  chatFlightIataSchema,
+  chatFlightSearchErrorCodeSchema,
+} from '../../shared/flightResultsSchema'
 
-export const llmEvalToolNameSchema = z.enum(['searchFlights', 'lookupAirlinePolicies'])
+export const llmEvalToolNameSchema = z.enum([
+  'searchFlights',
+  'getFlightDetails',
+  'lookupAirlinePolicies',
+])
 
 export const llmEvalCategorySchema = z.enum([
   'policy',
@@ -43,6 +51,49 @@ export const llmEvalReplyExpectationsSchema = z.strictObject({
   /** Flight numbers that must not be invented for unsupported routes. */
   forbiddenFlightNumbers: z.array(z.string().trim().min(1)).default([]),
   requireSimulatedFlightLabel: z.boolean().default(false),
+})
+
+/**
+ * Authoritative structured flight attribute anchors from worker/data/flights.json.
+ * Checked against SSE `flight_results` / `done.flightResults` — not reply prose.
+ */
+export const llmEvalExpectedFlightSchema = z.strictObject({
+  flightNumber: z.string().regex(/^SIM-\d{3}$/),
+  origin: chatFlightIataSchema.optional(),
+  destination: chatFlightIataSchema.optional(),
+  departureDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  departureTime: z
+    .string()
+    .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
+  arrivalTime: z
+    .string()
+    .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
+  priceInr: z.number().int().positive().optional(),
+  aircraft: z.string().trim().min(1).max(120).optional(),
+  availableSeats: z.number().int().min(0).optional(),
+  isSimulated: z.literal(true).default(true),
+})
+
+/**
+ * Phase 6.5.1 — structured flight payload expectations.
+ * `required` / `failure` catch missing or wrong cards even when prose keywords pass.
+ */
+export const llmEvalFlightResultsExpectationsSchema = z.strictObject({
+  /**
+   * - optional: no structured flight requirement
+   * - required: validated success payload with expectedFlights
+   * - failure: ok:false, empty flights (unsupported / invalid search)
+   * - forbidden: no flight_results / done.flightResults inventory
+   */
+  expectation: z.enum(['optional', 'required', 'failure', 'forbidden']).default('optional'),
+  expectedFlights: z.array(llmEvalExpectedFlightSchema).default([]),
+  expectedErrorCodes: z.array(chatFlightSearchErrorCodeSchema).default([]),
+  requireEventDoneConsistency: z.boolean().default(true),
 })
 
 export const llmEvalSourceExpectationsSchema = z.strictObject({
@@ -105,6 +156,12 @@ export const llmEvalTurnExpectationsSchema = z.strictObject({
   stream: llmEvalStreamExpectationsSchema.default({
     requireIntegrity: true,
     forbidInternalMarkers: true,
+  }),
+  flightResults: llmEvalFlightResultsExpectationsSchema.default({
+    expectation: 'optional',
+    expectedFlights: [],
+    expectedErrorCodes: [],
+    requireEventDoneConsistency: true,
   }),
   /**
    * Expected reply language for manual review guidance.
@@ -172,7 +229,8 @@ export const llmEvalCaseSchema = z
 
 export const llmEvalDatasetSchema = z.strictObject({
   version: z.string().trim().min(1),
-  phase: z.literal('6.1'),
+  /** Historical datasets keep phase "6.1"; later phases may bump without rewriting baselines. */
+  phase: z.enum(['6.1', '6.3.2', '6.4', '6.4.2', '6.5.1']),
   disclaimer: z.string().trim().min(1),
   contentReuse: z.strictObject({
     status: z.string().trim().min(1),
@@ -189,6 +247,10 @@ export type LlmEvalToolName = z.infer<typeof llmEvalToolNameSchema>
 export type LlmEvalCategory = z.infer<typeof llmEvalCategorySchema>
 export type LlmEvalLanguage = z.infer<typeof llmEvalLanguageSchema>
 export type LlmEvalReplyExpectations = z.infer<typeof llmEvalReplyExpectationsSchema>
+export type LlmEvalExpectedFlight = z.infer<typeof llmEvalExpectedFlightSchema>
+export type LlmEvalFlightResultsExpectations = z.infer<
+  typeof llmEvalFlightResultsExpectationsSchema
+>
 export type LlmEvalSourceExpectations = z.infer<typeof llmEvalSourceExpectationsSchema>
 export type LlmEvalToolExpectations = z.infer<typeof llmEvalToolExpectationsSchema>
 export type LlmEvalTurnExpectations = z.infer<typeof llmEvalTurnExpectationsSchema>

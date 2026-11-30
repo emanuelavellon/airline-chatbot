@@ -36,6 +36,15 @@ describe('stripInternalReasoning (Phase 4.5 marker cleanup)', () => {
       ),
     ).toBe('Economy cabin limit is 7 kg.')
   })
+
+  it('fixes known Markdown glitches without destructive rewriting (Phase 6.4.2)', () => {
+    expect(stripInternalReasoning('Options:\n2.**Airline Policies** apply.')).toBe(
+      'Options:\n2. **Airline Policies** apply.',
+    )
+    expect(stripInternalReasoning('Route BOM $\\rightarrow$ DEL next day.')).toBe(
+      'Route BOM → DEL next day.',
+    )
+  })
 })
 
 describe('truncateExcerpt (policy condition preservation)', () => {

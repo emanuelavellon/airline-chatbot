@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_AIRPORT_CODES } from '../data/airports'
 import type { FlightDataset } from '../schemas/flightSchema'
-import { searchFlights, SIMULATED_FLIGHT_DATASET } from './flightSearchService'
+import {
+  getFlightDetails,
+  searchFlights,
+  SIMULATED_FLIGHT_DATASET,
+} from './flightSearchService'
 
 // Reference clock: Sunday 2026-11-29 10:00:00 UTC (15:30 IST in Asia/Kolkata -> 2026-11-29)
 const FIXED_NOW = new Date('2026-11-29T10:00:00.000Z')
@@ -273,5 +277,74 @@ describe('searchFlights', () => {
     expect(tieBreakResult.ok).toBe(true)
     if (!tieBreakResult.ok) return
     expect(tieBreakResult.flights.map((f) => f.flightNumber)).toEqual(['SIM-901', 'SIM-902'])
+  })
+})
+
+describe('getFlightDetails (Phase 6.3.2)', () => {
+  it('resolves SIM-102 by number or 09:30 time with authoritative attributes', () => {
+    const byNumber = getFlightDetails(
+      { flightNumber: 'SIM-102', date: '2026-12-05', origin: 'DEL', destination: 'BOM' },
+      { now: FIXED_NOW },
+    )
+    expect(byNumber.ok).toBe(true)
+    if (!byNumber.ok) return
+    expect(byNumber.flight.priceInr).toBe(6100)
+    expect(byNumber.flight.aircraft).toBe('Airbus A321neo')
+    expect(byNumber.flight.availableSeats).toBe(18)
+
+    const byTime = getFlightDetails(
+      { departureTime: '9:30', date: '2026-12-05', origin: 'DEL', destination: 'BOM' },
+      { now: FIXED_NOW },
+    )
+    expect(byTime.ok).toBe(true)
+    if (!byTime.ok) return
+    expect(byTime.flight.flightNumber).toBe('SIM-102')
+  })
+
+  it('returns FLIGHT_AMBIGUOUS when multiple schedules share the same departure time', () => {
+    const ambiguousDataset = {
+      ...SIMULATED_FLIGHT_DATASET,
+      flights: [
+        {
+          flightNumber: 'SIM-701',
+          origin: 'DEL' as const,
+          destination: 'BOM' as const,
+          departureTime: '10:00',
+          arrivalTime: '12:15',
+          arrivalDayOffset: 0,
+          duration: '2h 15m',
+          durationMinutes: 135,
+          aircraft: 'Airbus A320neo',
+          priceInr: 5000,
+          cabinClass: 'Economy' as const,
+          availableSeats: 10,
+          operatingDays: [1, 2, 3, 4, 5, 6, 7],
+        },
+        {
+          flightNumber: 'SIM-702',
+          origin: 'BOM' as const,
+          destination: 'DEL' as const,
+          departureTime: '10:00',
+          arrivalTime: '12:15',
+          arrivalDayOffset: 0,
+          duration: '2h 15m',
+          durationMinutes: 135,
+          aircraft: 'Airbus A320neo',
+          priceInr: 5100,
+          cabinClass: 'Economy' as const,
+          availableSeats: 9,
+          operatingDays: [1, 2, 3, 4, 5, 6, 7],
+        },
+      ],
+    }
+
+    const result = getFlightDetails(
+      { departureTime: '10:00', date: '2026-12-05' },
+      { now: FIXED_NOW, dataset: ambiguousDataset },
+    )
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errorCode).toBe('FLIGHT_AMBIGUOUS')
+    expect(result.candidates).toHaveLength(2)
   })
 })

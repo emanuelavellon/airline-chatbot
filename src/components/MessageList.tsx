@@ -61,6 +61,25 @@ export function MessageList({
               referenceKindLabel: t.knowledgeBaseReferenceKind,
               openSource: t.knowledgeBaseOpenSource,
             }}
+            flightResultsCopy={{
+              title: t.flightResultsTitle,
+              simulatedBadge: t.flightSimulatedBadge,
+              simulatedNotice: t.flightSimulatedNotice,
+              emptyNotice: t.flightEmptyNotice,
+              departure: t.flightDeparture,
+              arrival: t.flightArrival,
+              duration: t.flightDuration,
+              cabin: t.flightCabin,
+              aircraft: t.flightAircraft,
+              fare: t.flightFare,
+              seats: t.flightSeats,
+              nextDay: t.flightNextDay,
+              cabinLabels: {
+                Economy: t.flightCabinEconomy,
+                'Premium Economy': t.flightCabinPremiumEconomy,
+                Business: t.flightCabinBusiness,
+              },
+            }}
           />
         ))}
       </div>

@@ -1,16 +1,23 @@
 import type { ChatStreamStatusPhase } from '../../shared/chatStreamSchema'
 import { MAX_USER_MESSAGE_LENGTH } from '../../shared/chatSchema'
-import type { ChatRequest, ChatResponse, ChatServiceMode, ChatSource } from '../types/chat'
+import type {
+  ChatFlightResults,
+  ChatRequest,
+  ChatResponse,
+  ChatServiceMode,
+  ChatSource,
+} from '../types/chat'
 import { createApiChatService } from './apiChatService'
 import { createMockChatService } from './mockChatService'
 
 export const MAX_MESSAGE_LENGTH = MAX_USER_MESSAGE_LENGTH
 
-/** Optional progressive callbacks for streaming transports (Phase 5.2). */
+/** Optional progressive callbacks for streaming transports (Phase 5.2 / 6.3). */
 export interface ChatStreamHandlers {
   onStatus?: (phase: ChatStreamStatusPhase) => void
   onTextDelta?: (text: string) => void
   onSources?: (sources: ChatSource[]) => void
+  onFlightResults?: (flightResults: ChatFlightResults) => void
 }
 
 /**

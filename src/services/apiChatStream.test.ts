@@ -93,6 +93,118 @@ describe('consumeChatSseStream', () => {
     })
   })
 
+  it('surfaces failure flight_results consistently with done.flightResults without requiring cards', async () => {
+    const failureResults = {
+      ok: false as const,
+      errorCode: 'UNSUPPORTED_ROUTE' as const,
+      message: 'No direct simulated route.',
+      isSimulated: true as const,
+      disclaimer: 'SIMULATED FLIGHT DATA: demo only.',
+      referenceTimezone: 'Asia/Kolkata' as const,
+      supportedAirports: ['DEL', 'BOM', 'BLR', 'LHR', 'JFK', 'DXB'] as Array<
+        'DEL' | 'BOM' | 'BLR' | 'LHR' | 'JFK' | 'DXB'
+      >,
+      flights: [] as [],
+    }
+
+    const received: unknown[] = []
+    const body = sseBody([
+      { type: 'status', phase: 'searching_flights' },
+      { type: 'flight_results', flightResults: failureResults },
+      {
+        type: 'text_delta',
+        text: 'No direct simulated flights. Outside the simulated network.',
+      },
+      {
+        type: 'done',
+        reply: 'No direct simulated flights. Outside the simulated network.',
+        flightResults: failureResults,
+        inferencesUsed: 1,
+      },
+    ])
+
+    const result = await consumeChatSseStream(body, {
+      onFlightResults: (next) => received.push(next),
+    })
+
+    expect(received).toEqual([failureResults])
+    expect(result.flightResults).toEqual(failureResults)
+    expect(result.flightResults?.ok).toBe(false)
+  })
+
+  it('surfaces structured flight_results consistently with done.flightResults', async () => {
+    const flightResults = {
+      ok: true as const,
+      status: 'FLIGHTS_FOUND' as const,
+      isSimulated: true as const,
+      disclaimer: 'SIMULATED FLIGHT DATA: demo only.',
+      referenceTimezone: 'Asia/Kolkata' as const,
+      currency: 'INR' as const,
+      query: {
+        origin: {
+          code: 'DEL' as const,
+          city: 'New Delhi',
+          name: 'Indira Gandhi International Airport',
+          country: 'India',
+          timezone: 'Asia/Kolkata',
+        },
+        destination: {
+          code: 'BOM' as const,
+          city: 'Mumbai',
+          name: 'Chhatrapati Shivaji Maharaj International Airport',
+          country: 'India',
+          timezone: 'Asia/Kolkata',
+        },
+        date: '2099-06-15',
+      },
+      flights: [
+        {
+          isSimulated: true as const,
+          flightNumber: 'SIM-102',
+          origin: 'DEL' as const,
+          originCity: 'New Delhi',
+          destination: 'BOM' as const,
+          destinationCity: 'Mumbai',
+          departureDate: '2099-06-15',
+          arrivalDate: '2099-06-15',
+          departureTime: '09:30',
+          arrivalTime: '11:45',
+          arrivalDayOffset: 0,
+          duration: '2h 15m',
+          durationMinutes: 135,
+          aircraft: 'Airbus A320neo',
+          priceInr: 6200,
+          currency: 'INR' as const,
+          cabinClass: 'Economy' as const,
+          availableSeats: 18,
+        },
+      ],
+    }
+
+    const received: unknown[] = []
+    const body = sseBody([
+      { type: 'status', phase: 'searching_flights' },
+      { type: 'flight_results', flightResults },
+      { type: 'text_delta', text: 'Found SIM-102 at 09:30.' },
+      {
+        type: 'done',
+        reply: 'Found SIM-102 at 09:30.',
+        flightResults,
+        inferencesUsed: 2,
+      },
+    ])
+
+    const result = await consumeChatSseStream(body, {
+      onFlightResults: (next) => received.push(next),
+    })
+
+    expect(received).toEqual([flightResults])
+    expect(result).toEqual({
+      reply: 'Found SIM-102 at 09:30.',
+      flightResults,
+    })
+  })
+
   it('rejects integrity mismatches and ignores unknown event types', async () => {
     const mismatched = sseBody([
       { type: 'text_delta', text: 'Hello' },

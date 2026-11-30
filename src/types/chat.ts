@@ -1,4 +1,8 @@
-import type { ChatSource as SharedChatSource } from '../../shared/chatSchema'
+import type {
+  ChatFlightResults as SharedChatFlightResults,
+  ChatSource as SharedChatSource,
+  ChatSimulatedFlight as SharedChatSimulatedFlight,
+} from '../../shared/chatSchema'
 
 export type Language = 'en' | 'hi'
 
@@ -18,6 +22,10 @@ export type ChatErrorCode =
 /** Knowledge-base reference attached to an assistant message (server-derived). */
 export type ChatSource = SharedChatSource
 
+/** Structured simulated flight inventory from validated searchFlights (server-authored). */
+export type ChatFlightResults = SharedChatFlightResults
+export type ChatSimulatedFlight = SharedChatSimulatedFlight
+
 export interface ChatMessage {
   id: string
   role: MessageRole
@@ -25,6 +33,11 @@ export interface ChatMessage {
   createdAt: number
   /** Optional structured sources; present only for grounded policy answers. */
   sources?: ChatSource[]
+  /**
+   * Optional structured flights from searchFlights.
+   * UI-only attachment — never sent back as authoritative tool input.
+   */
+  flightResults?: ChatFlightResults
 }
 
 /** Conversation context passed from the UI to the active ChatService implementation. */
@@ -37,4 +50,5 @@ export interface ChatRequest {
 export interface ChatResponse {
   reply: string
   sources?: ChatSource[]
+  flightResults?: ChatFlightResults
 }

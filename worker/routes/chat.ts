@@ -28,6 +28,7 @@ import {
   createPolicyToolExecutor,
   type PolicyToolExecutor,
 } from '../tools/policyTools'
+import { releaseChatSlot, tryAcquireChatSlot } from '../services/requestGuard'
 
 export type WorkerBindings = Omit<Env, 'AI_INFERENCE_ENABLED'> & {
   AI_INFERENCE_ENABLED?: string
@@ -164,18 +165,16 @@ async function parseChatRequestBody(c: {
 
   const parsedRequest = chatRequestSchema.safeParse(rawJson)
   if (!parsedRequest.success) {
+    // Do not expose raw Zod issue paths/messages to public clients.
+    console.warn(
+      JSON.stringify({
+        event: 'chat_request_validation_failed',
+        issueCount: parsedRequest.error.issues.length,
+      }),
+    )
     return {
       ok: false,
-      response: Response.json(
-        {
-          error: 'Invalid chat request.',
-          issues: parsedRequest.error.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-          })),
-        },
-        { status: 400 },
-      ),
+      response: Response.json({ error: 'Invalid chat request.' }, { status: 400 }),
     }
   }
 
@@ -207,70 +206,82 @@ export function createChatRoutes(options: ChatRouteOptions = {}) {
   routes.post('/api/chat', async (c) => {
     c.header('Cache-Control', 'no-store')
 
-    const parsedBody = await parseChatRequestBody(c)
-    if (!parsedBody.ok) {
-      const status = parsedBody.response.status as 400 | 413 | 415
-      const payload = await parsedBody.response.json()
-      return c.json(payload, status)
+    if (!tryAcquireChatSlot()) {
+      return c.json({ error: 'Too many concurrent chat requests. Please try again shortly.' }, 429)
     }
 
-    if (!isInferenceEnabled(c.env.AI_INFERENCE_ENABLED)) {
-      return c.json({ error: 'AI inference is currently disabled.' }, 503)
-    }
-
-    const requestNow = options.now ? options.now() : new Date()
-    const dailyLimit = parseDailyInferenceLimit(c.env.DAILY_INFERENCE_LIMIT)
-    const messages = buildModelMessages(parsedBody.data, { now: requestNow })
-    const flightProvider = options.flightProvider ?? createMockFlightProvider({ now: requestNow })
-    const policyToolExecutor =
-      options.policyToolExecutor ??
-      buildDefaultPolicyToolExecutor(c.env, requestNow, dailyLimit)
-
-    let replyText: string
-    let sources: Awaited<ReturnType<typeof generateChatReply>>['sources']
     try {
-      const result = await generateChatReply(c.env.AI, {
-        messages,
-        language: parsedBody.data.language,
-        flightProvider,
-        policyToolExecutor,
-        reserveQuota: () =>
-          reserveDailyInferenceAttempt(c.env.DB, { now: requestNow, dailyLimit }),
+      const parsedBody = await parseChatRequestBody(c)
+      if (!parsedBody.ok) {
+        const status = parsedBody.response.status as 400 | 413 | 415
+        const payload = await parsedBody.response.json()
+        return c.json(payload, status)
+      }
+
+      if (!isInferenceEnabled(c.env.AI_INFERENCE_ENABLED)) {
+        return c.json({ error: 'AI inference is currently disabled.' }, 503)
+      }
+
+      const requestNow = options.now ? options.now() : new Date()
+      const dailyLimit = parseDailyInferenceLimit(c.env.DAILY_INFERENCE_LIMIT)
+      const messages = buildModelMessages(parsedBody.data, { now: requestNow })
+      const flightProvider = options.flightProvider ?? createMockFlightProvider({ now: requestNow })
+      const policyToolExecutor =
+        options.policyToolExecutor ??
+        buildDefaultPolicyToolExecutor(c.env, requestNow, dailyLimit)
+
+      let replyText: string
+      let sources: Awaited<ReturnType<typeof generateChatReply>>['sources']
+      let flightResults: Awaited<ReturnType<typeof generateChatReply>>['flightResults']
+      try {
+        const result = await generateChatReply(c.env.AI, {
+          messages,
+          language: parsedBody.data.language,
+          flightProvider,
+          policyToolExecutor,
+          reserveQuota: () =>
+            reserveDailyInferenceAttempt(c.env.DB, { now: requestNow, dailyLimit }),
+        })
+        replyText = result.reply
+        sources = result.sources
+        flightResults = result.flightResults
+      } catch (error) {
+        if (error instanceof UsageQuotaError) {
+          if (error.code === 'DAILY_LIMIT_EXCEEDED') {
+            return c.json(
+              { error: 'Daily inference limit reached. Please try again tomorrow (UTC).' },
+              429,
+            )
+          }
+          return c.json({ error: 'Quota protection service is unavailable.' }, 503)
+        }
+
+        if (error instanceof LlmServiceError) {
+          if (error.code === 'PROVIDER_QUOTA_EXCEEDED') {
+            return c.json({ error: 'AI provider quota exceeded. Please try again later.' }, 429)
+          }
+          if (error.code === 'INVALID_UPSTREAM_RESPONSE') {
+            return c.json({ error: 'Received an invalid response from the AI service.' }, 502)
+          }
+          return c.json({ error: 'AI service is temporarily unavailable.' }, 503)
+        }
+
+        throw error
+      }
+
+      const parsedResponse = chatResponseSchema.safeParse({
+        reply: replyText,
+        ...(sources && sources.length > 0 ? { sources } : {}),
+        ...(flightResults ? { flightResults } : {}),
       })
-      replyText = result.reply
-      sources = result.sources
-    } catch (error) {
-      if (error instanceof UsageQuotaError) {
-        if (error.code === 'DAILY_LIMIT_EXCEEDED') {
-          return c.json(
-            { error: 'Daily inference limit reached. Please try again tomorrow (UTC).' },
-            429,
-          )
-        }
-        return c.json({ error: 'Quota protection service is unavailable.' }, 503)
+      if (!parsedResponse.success) {
+        return c.json({ error: 'Received an invalid response from the AI service.' }, 502)
       }
 
-      if (error instanceof LlmServiceError) {
-        if (error.code === 'PROVIDER_QUOTA_EXCEEDED') {
-          return c.json({ error: 'AI provider quota exceeded. Please try again later.' }, 429)
-        }
-        if (error.code === 'INVALID_UPSTREAM_RESPONSE') {
-          return c.json({ error: 'Received an invalid response from the AI service.' }, 502)
-        }
-        return c.json({ error: 'AI service is temporarily unavailable.' }, 503)
-      }
-
-      throw error
+      return c.json(parsedResponse.data, 200)
+    } finally {
+      releaseChatSlot()
     }
-
-    const parsedResponse = chatResponseSchema.safeParse(
-      sources && sources.length > 0 ? { reply: replyText, sources } : { reply: replyText },
-    )
-    if (!parsedResponse.success) {
-      return c.json({ error: 'Received an invalid response from the AI service.' }, 502)
-    }
-
-    return c.json(parsedResponse.data, 200)
   })
 
   /**
@@ -279,58 +290,81 @@ export function createChatRoutes(options: ChatRouteOptions = {}) {
    * After SSE headers are sent, failures are typed `error` events.
    */
   routes.post('/api/chat/stream', async (c) => {
-    const parsedBody = await parseChatRequestBody(c)
-    if (!parsedBody.ok) {
-      const headers = new Headers(parsedBody.response.headers)
-      headers.set('Cache-Control', 'no-store')
-      return new Response(parsedBody.response.body, {
-        status: parsedBody.response.status,
-        headers,
-      })
-    }
-
-    if (!isInferenceEnabled(c.env.AI_INFERENCE_ENABLED)) {
+    if (!tryAcquireChatSlot()) {
       return Response.json(
-        { error: 'AI inference is currently disabled.' },
-        { status: 503, headers: jsonErrorHeaders() },
+        { error: 'Too many concurrent chat requests. Please try again shortly.' },
+        { status: 429, headers: jsonErrorHeaders() },
       )
     }
 
-    const requestNow = options.now ? options.now() : new Date()
-    const dailyLimit = parseDailyInferenceLimit(c.env.DAILY_INFERENCE_LIMIT)
-    const messages = buildModelMessages(parsedBody.data, { now: requestNow })
-    const flightProvider = options.flightProvider ?? createMockFlightProvider({ now: requestNow })
-    const policyToolExecutor =
-      options.policyToolExecutor ??
-      buildDefaultPolicyToolExecutor(c.env, requestNow, dailyLimit)
+    let slotReleased = false
+    const releaseSlotOnce = () => {
+      if (slotReleased) return
+      slotReleased = true
+      releaseChatSlot()
+    }
 
-    return createSseResponse(
-      async (writer, signal) => {
-        try {
-          await generateChatReplyStream(c.env.AI, {
-            messages,
-            language: parsedBody.data.language,
-            flightProvider,
-            policyToolExecutor,
-            reserveQuota: () =>
-              reserveDailyInferenceAttempt(c.env.DB, { now: requestNow, dailyLimit }),
-            emit: (event) => writer.write(event),
-            signal,
-          })
-        } catch (error) {
-          if (signal.aborted) {
-            writer.write({
-              type: 'error',
-              code: 'CANCELLED',
-              message: 'Request was cancelled.',
+    try {
+      const parsedBody = await parseChatRequestBody(c)
+      if (!parsedBody.ok) {
+        releaseSlotOnce()
+        const headers = new Headers(parsedBody.response.headers)
+        headers.set('Cache-Control', 'no-store')
+        return new Response(parsedBody.response.body, {
+          status: parsedBody.response.status,
+          headers,
+        })
+      }
+
+      if (!isInferenceEnabled(c.env.AI_INFERENCE_ENABLED)) {
+        releaseSlotOnce()
+        return Response.json(
+          { error: 'AI inference is currently disabled.' },
+          { status: 503, headers: jsonErrorHeaders() },
+        )
+      }
+
+      const requestNow = options.now ? options.now() : new Date()
+      const dailyLimit = parseDailyInferenceLimit(c.env.DAILY_INFERENCE_LIMIT)
+      const messages = buildModelMessages(parsedBody.data, { now: requestNow })
+      const flightProvider = options.flightProvider ?? createMockFlightProvider({ now: requestNow })
+      const policyToolExecutor =
+        options.policyToolExecutor ??
+        buildDefaultPolicyToolExecutor(c.env, requestNow, dailyLimit)
+
+      return createSseResponse(
+        async (writer, signal) => {
+          try {
+            await generateChatReplyStream(c.env.AI, {
+              messages,
+              language: parsedBody.data.language,
+              flightProvider,
+              policyToolExecutor,
+              reserveQuota: () =>
+                reserveDailyInferenceAttempt(c.env.DB, { now: requestNow, dailyLimit }),
+              emit: (event) => writer.write(event),
+              signal,
             })
-            return
+          } catch (error) {
+            if (signal.aborted) {
+              writer.write({
+                type: 'error',
+                code: 'CANCELLED',
+                message: 'Request was cancelled.',
+              })
+              return
+            }
+            emitMappedStreamError((event) => writer.write(event), error)
+          } finally {
+            releaseSlotOnce()
           }
-          emitMappedStreamError((event) => writer.write(event), error)
-        }
-      },
-      { signal: c.req.raw.signal },
-    )
+        },
+        { signal: c.req.raw.signal },
+      )
+    } catch (error) {
+      releaseSlotOnce()
+      throw error
+    }
   })
 
   return routes

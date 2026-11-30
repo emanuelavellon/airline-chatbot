@@ -26,8 +26,14 @@ export function useChat(language: Language, service: ChatService = chatService) 
   const canRetry =
     hasError && state.errorCode !== 'INVALID_INPUT' && state.messages.at(-1)?.role === 'user'
 
-  const isStreamingAssistant =
-    state.isLoading && state.messages.at(-1)?.role === 'assistant'
+  const lastMessage = state.messages.at(-1)
+  const assistantHasVisibleContent =
+    lastMessage?.role === 'assistant' &&
+    (lastMessage.content.trim().length > 0 ||
+      lastMessage.flightResults?.ok === true ||
+      (lastMessage.sources?.length ?? 0) > 0)
+  // Keep localized processing indicators until visible text or structured content appears.
+  const isStreamingAssistant = state.isLoading && assistantHasVisibleContent
 
   return {
     messages: state.messages,

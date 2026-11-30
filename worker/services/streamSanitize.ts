@@ -16,6 +16,10 @@ import {
   internalMarkerHoldbackLength,
   stripCompleteInternalMarkers,
 } from './internalMarkers'
+import {
+  fixKnownMarkdownGlitches,
+  markdownGlitchHoldbackLength,
+} from './markdownGlitchFix'
 
 /** Longest grounding trailer body (without leading whitespace). */
 const GROUNDING_TRAILER_BODY = '[[maharaja_grounding:insufficient]]'
@@ -31,7 +35,7 @@ export interface StreamSanitizeFlushResult {
 }
 
 function holdbackLength(text: string): number {
-  let hold = internalMarkerHoldbackLength(text)
+  let hold = Math.max(internalMarkerHoldbackLength(text), markdownGlitchHoldbackLength(text))
   const lower = text.toLowerCase()
 
   // Grounding trailer: hold from the start of `[[` (not lastIndexOf '[' — that
@@ -151,7 +155,7 @@ export class StreamTextSanitizer {
     this.pending = stripCompleteGroundingTrailer(this.pending)
     this.pending = discardIncompleteSuffix(this.pending)
 
-    let emit = this.pending
+    let emit = fixKnownMarkdownGlitches(this.pending)
     this.pending = ''
     if (emit && /[ \t]$/.test(this.emitted) && /^[ \t]/.test(emit)) {
       emit = emit.replace(/^[ \t]+/, '')
@@ -184,6 +188,9 @@ export class StreamTextSanitizer {
       release = release.replace(/^[ \t]+/, '')
       if (!release) return ''
     }
+
+    release = fixKnownMarkdownGlitches(release)
+    if (!release) return ''
 
     this.emitted += release
     return release

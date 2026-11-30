@@ -75,7 +75,8 @@ export type EvaluatedCaseResult = {
 }
 
 export type LlmEvalReport = {
-  phase: '6.1'
+  /** Mirrors the dataset phase under evaluation (historical reports may still say "6.1"). */
+  phase: LlmEvalDataset['phase']
   generatedAt: string
   mode: LlmEvalMode
   endpoint: string | null
@@ -531,7 +532,7 @@ export async function runLlmEvaluation(
   }
 
   return {
-    phase: '6.1',
+    phase: options.dataset.phase,
     generatedAt: new Date().toISOString(),
     mode: options.mode,
     endpoint: options.endpoint ?? null,

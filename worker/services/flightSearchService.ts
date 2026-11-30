@@ -7,17 +7,21 @@ import {
 import rawFlightsDataset from '../data/flights.json'
 import {
   flightDatasetSchema,
+  flightDetailsArgsSchema,
   flightSearchArgsSchema,
   flightSearchResultSchema,
   REFERENCE_TIMEZONE,
   SIMULATED_CURRENCY,
   SIMULATED_DATA_DISCLAIMER,
   type FlightDataset,
+  type FlightDetailsArgs,
+  type FlightDetailsResult,
   type FlightScheduleRecord,
   type FlightSearchArgs,
   type FlightSearchErrorCode,
   type FlightSearchFailure,
   type FlightSearchResult,
+  type FlightSearchSuccess,
   type SimulatedFlight,
 } from '../schemas/flightSchema'
 
@@ -265,4 +269,206 @@ export function searchFlights(
     },
     flights: matchingFlights,
   })
+}
+
+function normalizeFlightNumber(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, '')
+}
+
+function normalizeDepartureTime(raw: string): string | null {
+  const trimmed = raw.trim()
+  const match = /^(\d{1,2}):(\d{2})$/.exec(trimmed)
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return null
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+/**
+ * Phase 6.3.2 — Authoritative single-flight lookup from the simulated dataset.
+ * Never trusts client history for prices, aircraft, or seats.
+ */
+export function getFlightDetails(
+  rawArgs: FlightDetailsArgs,
+  options: FlightSearchOptions = {},
+): FlightDetailsResult {
+  const dataset = options.dataset ?? SIMULATED_FLIGHT_DATASET
+  const disclaimer = dataset.disclaimer || SIMULATED_DATA_DISCLAIMER
+
+  const parsedArgs = flightDetailsArgsSchema.safeParse(rawArgs)
+  if (!parsedArgs.success) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_ARGUMENTS',
+      message:
+        'Flight details require a travel date plus a flight number (SIM-NNN) and/or departure time (HH:MM).',
+      isSimulated: true,
+      disclaimer,
+      referenceTimezone: REFERENCE_TIMEZONE,
+      candidates: [],
+    }
+  }
+
+  const parsedDate = parseCalendarDate(parsedArgs.data.date)
+  if (!parsedDate) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_DATE',
+      message: 'Travel date must be a valid calendar date in YYYY-MM-DD format.',
+      isSimulated: true,
+      disclaimer,
+      referenceTimezone: REFERENCE_TIMEZONE,
+      candidates: [],
+    }
+  }
+
+  const todayInKolkata = getCurrentDateInTimeZone(options.now ?? new Date(), REFERENCE_TIMEZONE)
+  if (parsedDate.isoDate < todayInKolkata) {
+    return {
+      ok: false,
+      errorCode: 'PAST_DATE',
+      message: `Travel date ${parsedDate.isoDate} is in the past relative to ${REFERENCE_TIMEZONE} (${todayInKolkata}).`,
+      isSimulated: true,
+      disclaimer,
+      referenceTimezone: REFERENCE_TIMEZONE,
+      candidates: [],
+    }
+  }
+
+  let originAirport: AirportMetadata | undefined
+  let destinationAirport: AirportMetadata | undefined
+
+  if (parsedArgs.data.origin) {
+    const resolved = resolveAirport(parsedArgs.data.origin)
+    if (!resolved) {
+      return {
+        ok: false,
+        errorCode: 'UNSUPPORTED_AIRPORT',
+        message: `Unsupported origin "${parsedArgs.data.origin}". Supported airports are: ${SUPPORTED_AIRPORT_CODES.join(', ')}.`,
+        isSimulated: true,
+        disclaimer,
+        referenceTimezone: REFERENCE_TIMEZONE,
+        candidates: [],
+      }
+    }
+    originAirport = resolved
+  }
+
+  if (parsedArgs.data.destination) {
+    const resolved = resolveAirport(parsedArgs.data.destination)
+    if (!resolved) {
+      return {
+        ok: false,
+        errorCode: 'UNSUPPORTED_AIRPORT',
+        message: `Unsupported destination "${parsedArgs.data.destination}". Supported airports are: ${SUPPORTED_AIRPORT_CODES.join(', ')}.`,
+        isSimulated: true,
+        disclaimer,
+        referenceTimezone: REFERENCE_TIMEZONE,
+        candidates: [],
+      }
+    }
+    destinationAirport = resolved
+  }
+
+  const flightNumber = parsedArgs.data.flightNumber
+    ? normalizeFlightNumber(parsedArgs.data.flightNumber)
+    : undefined
+  const departureTime = parsedArgs.data.departureTime
+    ? normalizeDepartureTime(parsedArgs.data.departureTime)
+    : undefined
+
+  if (parsedArgs.data.departureTime && !departureTime) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_ARGUMENTS',
+      message: 'Departure time must use 24-hour HH:MM format.',
+      isSimulated: true,
+      disclaimer,
+      referenceTimezone: REFERENCE_TIMEZONE,
+      candidates: [],
+    }
+  }
+
+  const matchingFlights = dataset.flights
+    .filter((schedule) => {
+      if (!schedule.operatingDays.includes(parsedDate.isoWeekday)) return false
+      if (schedule.availableSeats <= 0) return false
+      if (flightNumber && normalizeFlightNumber(schedule.flightNumber) !== flightNumber) {
+        return false
+      }
+      if (departureTime && schedule.departureTime !== departureTime) return false
+      if (originAirport && schedule.origin !== originAirport.code) return false
+      if (destinationAirport && schedule.destination !== destinationAirport.code) return false
+      return true
+    })
+    .map((schedule) =>
+      deriveSimulatedFlight(
+        schedule,
+        parsedDate,
+        AIRPORTS[schedule.origin],
+        AIRPORTS[schedule.destination],
+      ),
+    )
+    .sort(compareFlightsByDeparture)
+
+  if (matchingFlights.length === 0) {
+    return {
+      ok: false,
+      errorCode: 'FLIGHT_NOT_FOUND',
+      message:
+        'No simulated flight matched the provided identifier and date. Ask for a flight number (SIM-NNN), departure time, route, or date clarification.',
+      isSimulated: true,
+      disclaimer,
+      referenceTimezone: REFERENCE_TIMEZONE,
+      candidates: [],
+    }
+  }
+
+  if (matchingFlights.length > 1) {
+    return {
+      ok: false,
+      errorCode: 'FLIGHT_AMBIGUOUS',
+      message:
+        'Multiple simulated flights matched. Ask which flight number or departure time the passenger means.',
+      isSimulated: true,
+      disclaimer,
+      referenceTimezone: REFERENCE_TIMEZONE,
+      candidates: matchingFlights.slice(0, 8),
+    }
+  }
+
+  const flight = matchingFlights[0]!
+  const asSearchResult = flightSearchResultSchema.parse({
+    ok: true,
+    status: 'FLIGHTS_FOUND',
+    isSimulated: true,
+    disclaimer,
+    referenceTimezone: REFERENCE_TIMEZONE,
+    currency: SIMULATED_CURRENCY,
+    query: {
+      origin: AIRPORTS[flight.origin],
+      destination: AIRPORTS[flight.destination],
+      date: parsedDate.isoDate,
+    },
+    flights: [flight],
+  }) as FlightSearchSuccess
+
+  return {
+    ok: true,
+    isSimulated: true,
+    disclaimer,
+    referenceTimezone: REFERENCE_TIMEZONE,
+    currency: SIMULATED_CURRENCY,
+    query: {
+      date: parsedDate.isoDate,
+      ...(flightNumber ? { flightNumber } : {}),
+      ...(departureTime ? { departureTime } : {}),
+      ...(originAirport ? { origin: originAirport } : {}),
+      ...(destinationAirport ? { destination: destinationAirport } : {}),
+    },
+    flight,
+    asSearchResult,
+  }
 }

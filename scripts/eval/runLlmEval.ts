@@ -1,5 +1,5 @@
 /**
- * Phase 6.1 / 6.2.1 — LLM evaluation CLI.
+ * Phase 6.1 / 6.2.1 / 6.5.2 — LLM evaluation CLI.
  *
  * Offline (default, no remote inference):
  *   npm run eval:llm
@@ -7,9 +7,14 @@
  * Live (explicit gates; consumes Workers AI quota via chat endpoint):
  *   LLM_EVAL_LIVE=true npm run eval:llm -- --live
  *
- * Optional:
- *   LLM_EVAL_BUDGET=40 LLM_EVAL_ENDPOINT=http://localhost:5173/api/chat/stream \
- *     LLM_EVAL_LIVE=true npm run eval:llm -- --live --case policy-cabin-baggage-economy
+ * Targeted subset (Phase 6.5.2):
+ *   npm run eval:llm:estimate -- --case flight-del-bom-list,hindi-flight-del-bom
+ *   LLM_EVAL_LIVE=true LLM_EVAL_BUDGET=11 npm run eval:llm -- --live \
+ *     --case flight-unsupported-lhr-jfk,hindi-flight-del-bom,... \
+ *     --report-name llm-eval-report-phase-6.5.2
+ *
+ * Filtered runs write `data/eval/llm-eval-targeted-report.{json,md}` by default
+ * (or `--report-name`) so full-suite / baseline reports are not overwritten.
  *
  * Note (macOS): prefer `localhost` over `127.0.0.1` — Vite may refuse IPv4 while
  * `http://localhost:5173/api/health` returns 200.
@@ -20,12 +25,16 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { estimateDatasetInferences, parseLlmEvalBudget } from './budget'
 import {
+  parseCaseFilterArgs,
+  resolveEvalReportBasename,
+  validateCaseFilter,
+} from './caseFilter'
+import {
+  DATA_EVAL_DIR,
   DEFAULT_LLM_EVAL_BUDGET,
   DEFAULT_LLM_EVAL_DATASET_PATH,
   DEFAULT_LLM_EVAL_ENDPOINT,
   DEFAULT_LLM_EVAL_HEALTH_TIMEOUT_MS,
-  DEFAULT_LLM_EVAL_REPORT_JSON_PATH,
-  DEFAULT_LLM_EVAL_REPORT_MD_PATH,
   LLM_EVAL_BUDGET_ENV,
   LLM_EVAL_ENDPOINT_ENV,
   LLM_EVAL_LIVE_ENV,
@@ -50,40 +59,49 @@ function resolveFromRoot(relativePath: string): string {
 function parseArgs(argv: string[]): {
   live: boolean
   caseIds: string[]
+  isFiltered: boolean
   estimateOnly: boolean
+  reportNameOverride: string | undefined
 } {
   const live = argv.includes('--live')
   const estimateOnly = argv.includes('--estimate-only')
-  const caseIds: string[] = []
+  const { caseIds, isFiltered } = parseCaseFilterArgs(argv)
 
+  let reportNameOverride: string | undefined
   for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    if (arg === '--case' || arg === '--cases') {
+    if (argv[index] === '--report-name') {
       const value = argv[index + 1]
-      if (!value) {
-        throw new Error(`${arg} requires a comma-separated case id list.`)
+      if (!value || value.startsWith('--')) {
+        throw new Error('--report-name requires a basename value.')
       }
-      for (const id of value.split(',')) {
-        const trimmed = id.trim()
-        if (trimmed) caseIds.push(trimmed)
-      }
+      reportNameOverride = value
       index += 1
     }
   }
 
-  return { live, caseIds, estimateOnly }
+  return { live, caseIds, isFiltered, estimateOnly, reportNameOverride }
 }
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
-  const { live, caseIds, estimateOnly } = parseArgs(argv)
+  const { live, caseIds: requestedCaseIds, isFiltered, estimateOnly, reportNameOverride } =
+    parseArgs(argv)
 
   const datasetPath = resolveFromRoot(DEFAULT_LLM_EVAL_DATASET_PATH)
-  const reportJsonPath = resolveFromRoot(DEFAULT_LLM_EVAL_REPORT_JSON_PATH)
-  const reportMdPath = resolveFromRoot(DEFAULT_LLM_EVAL_REPORT_MD_PATH)
+  const reportBasename = resolveEvalReportBasename({
+    isFiltered,
+    reportNameOverride,
+  })
+  const reportJsonRelative = `${DATA_EVAL_DIR}/${reportBasename}.json`
+  const reportMdRelative = `${DATA_EVAL_DIR}/${reportBasename}.md`
+  const reportJsonPath = resolveFromRoot(reportJsonRelative)
+  const reportMdPath = resolveFromRoot(reportMdRelative)
 
   const raw = JSON.parse(await readFile(datasetPath, 'utf8')) as unknown
   const dataset = parseLlmEvalDataset(raw)
+
+  const knownIds = dataset.cases.map((item) => item.id)
+  const caseIds = validateCaseFilter(requestedCaseIds, knownIds)
 
   const budget = parseLlmEvalBudget(
     process.env[LLM_EVAL_BUDGET_ENV] ?? dataset.defaultBudget,
@@ -96,10 +114,14 @@ async function main(): Promise<void> {
   console.log(
     JSON.stringify(
       {
-        phase: '6.2.1',
+        phase: '6.5.2',
         modeRequested: live ? 'live' : 'mocked',
         datasetPath: DEFAULT_LLM_EVAL_DATASET_PATH,
+        datasetVersion: dataset.version,
         defaultEndpoint: DEFAULT_LLM_EVAL_ENDPOINT,
+        caseFilter: caseIds.length > 0 ? caseIds : null,
+        reportJsonPath: reportJsonRelative,
+        reportMdPath: reportMdRelative,
         estimate,
       },
       null,
@@ -130,8 +152,9 @@ async function main(): Promise<void> {
         {
           mode: report.mode,
           metrics: report.metrics,
-          reportJsonPath: DEFAULT_LLM_EVAL_REPORT_JSON_PATH,
-          reportMdPath: DEFAULT_LLM_EVAL_REPORT_MD_PATH,
+          caseFilter: caseIds.length > 0 ? caseIds : null,
+          reportJsonPath: reportJsonRelative,
+          reportMdPath: reportMdRelative,
           warnings: report.warnings,
         },
         null,
@@ -156,6 +179,7 @@ async function main(): Promise<void> {
       estimatedInferences: estimate.estimatedInferences,
       budget,
       endpoint,
+      caseFilter: caseIds.length > 0 ? caseIds : null,
       note: 'Live eval reuses chat endpoint quota (DAILY_INFERENCE_LIMIT). Do not reset D1 counters.',
     }),
   )
@@ -210,9 +234,10 @@ async function main(): Promise<void> {
         mode: report.mode,
         metrics: report.metrics,
         budget: report.budget,
+        caseFilter: caseIds.length > 0 ? caseIds : null,
         abortedDueToInfrastructure: report.abortedDueToInfrastructure,
-        reportJsonPath: DEFAULT_LLM_EVAL_REPORT_JSON_PATH,
-        reportMdPath: DEFAULT_LLM_EVAL_REPORT_MD_PATH,
+        reportJsonPath: reportJsonRelative,
+        reportMdPath: reportMdRelative,
         warnings: report.warnings,
       },
       null,

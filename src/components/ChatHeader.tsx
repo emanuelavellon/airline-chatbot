@@ -43,14 +43,20 @@ export function ChatHeader({
 
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <BrandMark className="size-10 shrink-0" />
-        <div className="min-w-0">
-          <p className="truncate font-serif text-lg leading-tight font-semibold text-burgundy-900">
-            {PRODUCT_NAME} <span className="text-gold-500">—</span>{' '}
-            <span className="font-sans text-base font-medium text-burgundy-800">{PRODUCT_TAGLINE}</span>
+        <div className="min-w-0 flex-1">
+          <p className="font-serif text-lg leading-tight font-semibold text-burgundy-900">
+            <span className="block truncate sm:inline">{PRODUCT_NAME}</span>
+            <span className="hidden sm:inline">
+              {' '}
+              <span className="text-gold-500">—</span>{' '}
+              <span className="font-sans text-base font-medium text-burgundy-800">
+                {PRODUCT_TAGLINE}
+              </span>
+            </span>
           </p>
           <p
             title={t.disclaimer}
-            className="mt-0.5 block max-w-full truncate rounded-full border border-gold-300 bg-gold-200/40 px-2 py-px text-[0.68rem] font-semibold tracking-wide text-gold-600 sm:w-fit"
+            className="mt-0.5 block max-w-[12rem] truncate rounded-full border border-gold-300 bg-gold-200/40 px-2 py-px text-[0.68rem] font-semibold tracking-wide text-gold-600 sm:max-w-none sm:w-fit"
           >
             {t.demoBadge}
           </p>

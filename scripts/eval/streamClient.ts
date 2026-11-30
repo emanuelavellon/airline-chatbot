@@ -14,6 +14,7 @@ import {
   chatStreamEventSchema,
   type ChatStreamStatusPhase,
 } from '../../shared/chatStreamSchema'
+import type { ChatFlightResults } from '../../shared/flightResultsSchema'
 import type { StreamObservation } from './checks'
 import { DEFAULT_LLM_EVAL_TIMEOUT_MS } from './constants'
 import { isConnectivityFailure, toInfrastructureError } from './preflight'
@@ -151,8 +152,10 @@ export async function observeChatSseStream(
   const textDeltas: string[] = []
   let concatenatedText = ''
   let sourcesFromEvent: ChatSource[] | undefined
+  let flightResultsFromEvent: ChatFlightResults | undefined
   let doneReply: string | null = null
   let doneSources: ChatSource[] | undefined
+  let doneFlightResults: ChatFlightResults | undefined
   let inferencesUsed: number | null = null
   let errorCode: string | null = null
   let errorMessage: string | null = null
@@ -196,9 +199,13 @@ export async function observeChatSseStream(
         case 'sources':
           sourcesFromEvent = event.sources
           break
+        case 'flight_results':
+          flightResultsFromEvent = event.flightResults
+          break
         case 'done':
           doneReply = event.reply
           doneSources = event.sources
+          doneFlightResults = event.flightResults
           inferencesUsed = event.inferencesUsed
           break
         case 'error':
@@ -235,8 +242,10 @@ export async function observeChatSseStream(
     textDeltas,
     concatenatedText,
     sourcesFromEvent,
+    flightResultsFromEvent,
     doneReply,
     doneSources,
+    doneFlightResults,
     inferencesUsed,
     errorCode,
     errorMessage,
@@ -248,6 +257,34 @@ export async function observeChatSseStream(
     startedAtMs: timing.startedAtMs,
     firstDeltaAtMs,
     finishedAtMs,
+  }
+}
+
+function emptyFailedObservation(
+  startedAtMs: number,
+  errorCode: string,
+  errorMessage: string,
+): StreamObservation {
+  return {
+    statusPhases: [],
+    textDeltas: [],
+    concatenatedText: '',
+    sourcesFromEvent: undefined,
+    flightResultsFromEvent: undefined,
+    doneReply: null,
+    doneSources: undefined,
+    doneFlightResults: undefined,
+    inferencesUsed: null,
+    errorCode,
+    errorMessage,
+    ttftMs: null,
+    totalLatencyMs: Date.now() - startedAtMs,
+    textDeltaCount: 0,
+    eventCount: 0,
+    streamIntegrityOk: false,
+    startedAtMs,
+    firstDeltaAtMs: null,
+    finishedAtMs: Date.now(),
   }
 }
 
@@ -304,52 +341,23 @@ export function createHttpEvalTransport(
         }
 
         if (!response.ok) {
-          return {
-            statusPhases: [],
-            textDeltas: [],
-            concatenatedText: '',
-            sourcesFromEvent: undefined,
-            doneReply: null,
-            doneSources: undefined,
-            inferencesUsed: null,
-            errorCode:
-              response.status === 429
-                ? 'DAILY_LIMIT_EXCEEDED'
-                : response.status === 503
-                  ? 'INFERENCE_DISABLED'
-                  : 'INTERNAL_ERROR',
-            errorMessage: `HTTP ${response.status} from chat stream endpoint.`,
-            ttftMs: null,
-            totalLatencyMs: Date.now() - startedAtMs,
-            textDeltaCount: 0,
-            eventCount: 0,
-            streamIntegrityOk: false,
+          return emptyFailedObservation(
             startedAtMs,
-            firstDeltaAtMs: null,
-            finishedAtMs: Date.now(),
-          }
+            response.status === 429
+              ? 'DAILY_LIMIT_EXCEEDED'
+              : response.status === 503
+                ? 'INFERENCE_DISABLED'
+                : 'INTERNAL_ERROR',
+            `HTTP ${response.status} from chat stream endpoint.`,
+          )
         }
 
         if (!isEventStreamContentType(response.headers.get('Content-Type')) || !response.body) {
-          return {
-            statusPhases: [],
-            textDeltas: [],
-            concatenatedText: '',
-            sourcesFromEvent: undefined,
-            doneReply: null,
-            doneSources: undefined,
-            inferencesUsed: null,
-            errorCode: 'INVALID_UPSTREAM_RESPONSE',
-            errorMessage: 'Expected text/event-stream body from chat endpoint.',
-            ttftMs: null,
-            totalLatencyMs: Date.now() - startedAtMs,
-            textDeltaCount: 0,
-            eventCount: 0,
-            streamIntegrityOk: false,
+          return emptyFailedObservation(
             startedAtMs,
-            firstDeltaAtMs: null,
-            finishedAtMs: Date.now(),
-          }
+            'INVALID_UPSTREAM_RESPONSE',
+            'Expected text/event-stream body from chat endpoint.',
+          )
         }
 
         return await observeChatSseStream(response.body, controller.signal, { startedAtMs })

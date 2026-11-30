@@ -15,6 +15,8 @@ import {
   DEFAULT_LLM_EVAL_LIVE_BASELINE_JSON_PATH,
   DEFAULT_LLM_EVAL_REGRADE_JSON_PATH,
   DEFAULT_LLM_EVAL_REGRADE_MD_PATH,
+  LLM_EVAL_BASELINE_PATH_ENV,
+  PHASE_6_5_LLM_EVAL_LIVE_BASELINE_JSON_PATH,
 } from './constants'
 import { regradeSavedLlmEvalReport, renderOfflineRegradeMarkdown } from './regrade'
 import type { LlmEvalReport } from './runner'
@@ -26,8 +28,18 @@ function resolveFromRoot(relativePath: string): string {
   return path.resolve(PROJECT_ROOT, relativePath)
 }
 
+function resolveBaselineRelativePath(): string {
+  const override = process.env[LLM_EVAL_BASELINE_PATH_ENV]?.trim()
+  if (override) {
+    return override
+  }
+  // Prefer Phase 6.5 live baseline when present; fall back to Phase 6.2.1.
+  return PHASE_6_5_LLM_EVAL_LIVE_BASELINE_JSON_PATH
+}
+
 async function main(): Promise<void> {
-  const baselinePath = resolveFromRoot(DEFAULT_LLM_EVAL_LIVE_BASELINE_JSON_PATH)
+  const baselineRelative = resolveBaselineRelativePath()
+  const baselinePath = resolveFromRoot(baselineRelative)
   const datasetPath = resolveFromRoot(DEFAULT_LLM_EVAL_DATASET_PATH)
   const reportJsonPath = resolveFromRoot(DEFAULT_LLM_EVAL_REGRADE_JSON_PATH)
   const reportMdPath = resolveFromRoot(DEFAULT_LLM_EVAL_REGRADE_MD_PATH)
@@ -35,7 +47,7 @@ async function main(): Promise<void> {
   const baseline = JSON.parse(await readFile(baselinePath, 'utf8')) as LlmEvalReport
   if (baseline.mode !== 'live') {
     throw new Error(
-      `Expected a live baseline at ${DEFAULT_LLM_EVAL_LIVE_BASELINE_JSON_PATH}, got mode=${String(baseline.mode)}`,
+      `Expected a live baseline at ${baselineRelative} (override via ${LLM_EVAL_BASELINE_PATH_ENV}; fallback ${DEFAULT_LLM_EVAL_LIVE_BASELINE_JSON_PATH}), got mode=${String(baseline.mode)}`,
     )
   }
 
@@ -43,11 +55,7 @@ async function main(): Promise<void> {
     JSON.parse(await readFile(datasetPath, 'utf8')) as unknown,
   )
 
-  const report = regradeSavedLlmEvalReport(
-    baseline,
-    dataset,
-    DEFAULT_LLM_EVAL_LIVE_BASELINE_JSON_PATH,
-  )
+  const report = regradeSavedLlmEvalReport(baseline, dataset, baselineRelative)
 
   await mkdir(path.dirname(reportJsonPath), { recursive: true })
   await writeFile(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8')

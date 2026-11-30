@@ -1,5 +1,11 @@
 import type { ChatStreamStatusPhase } from '../../shared/chatStreamSchema'
-import type { ChatErrorCode, ChatMessage, ChatSource, Language } from '../types/chat'
+import type {
+  ChatErrorCode,
+  ChatFlightResults,
+  ChatMessage,
+  ChatSource,
+  Language,
+} from '../types/chat'
 import { isAbortError, toChatErrorCode } from './apiChatService'
 import { chatService, MAX_MESSAGE_LENGTH, type ChatService } from './chatService'
 
@@ -26,19 +32,30 @@ export interface ChatSessionController {
 function createMessage(
   role: ChatMessage['role'],
   content: string,
-  sources?: ChatMessage['sources'],
+  extras?: {
+    sources?: ChatMessage['sources']
+    flightResults?: ChatMessage['flightResults']
+  },
 ): ChatMessage {
   return {
     id: crypto.randomUUID(),
     role,
     content,
     createdAt: Date.now(),
-    ...(sources && sources.length > 0 ? { sources } : {}),
+    ...(extras?.sources && extras.sources.length > 0 ? { sources: extras.sources } : {}),
+    ...(extras?.flightResults ? { flightResults: extras.flightResults } : {}),
   }
 }
 
 function withSources(message: ChatMessage, sources: ChatSource[]): ChatMessage {
   return sources.length > 0 ? { ...message, sources } : { ...message, sources: undefined }
+}
+
+function withFlightResults(
+  message: ChatMessage,
+  flightResults: ChatFlightResults | undefined,
+): ChatMessage {
+  return flightResults ? { ...message, flightResults } : { ...message, flightResults: undefined }
 }
 
 /**
@@ -93,7 +110,7 @@ export function createChatController(service: ChatService = chatService): ChatSe
     })
 
     try {
-      const { reply, sources } = await service.sendMessage(
+      const { reply, sources, flightResults } = await service.sendMessage(
         {
           messages: history.map(({ role, content }) => ({ role, content })),
           language,
@@ -143,6 +160,33 @@ export function createChatController(service: ChatService = chatService): ChatSe
               ),
             })
           },
+          onFlightResults(nextFlights) {
+            if (isStale(controller, requestVersion)) return
+            // Only materialize an assistant bubble when structured content is
+            // visually renderable (ok:true). Failure payloads stay pending until
+            // text arrives so we never show an empty white bubble.
+            const isRenderable = nextFlights.ok === true
+            if (assistantId === null) {
+              if (!isRenderable) {
+                return
+              }
+              const assistant = createMessage('assistant', '', { flightResults: nextFlights })
+              assistantId = assistant.id
+              setState({
+                messages: [...history, assistant],
+                isLoading: true,
+                errorCode: null,
+                streamPhase: 'searching_flights',
+              })
+              return
+            }
+            setState({
+              ...state,
+              messages: state.messages.map((message) =>
+                message.id === assistantId ? withFlightResults(message, nextFlights) : message,
+              ),
+            })
+          },
         },
       )
 
@@ -155,7 +199,10 @@ export function createChatController(service: ChatService = chatService): ChatSe
       if (!receivedDelta) {
         // Mock / non-streaming transports: append the full reply at once.
         setState({
-          messages: [...state.messages, createMessage('assistant', reply, sources)],
+          messages: [
+            ...state.messages,
+            createMessage('assistant', reply, { sources, flightResults }),
+          ],
           isLoading: false,
           errorCode: null,
           streamPhase: null,
@@ -163,11 +210,14 @@ export function createChatController(service: ChatService = chatService): ChatSe
         return
       }
 
-      // Finalize progressive message with canonical done.reply + sources.
+      // Finalize progressive message with canonical done.reply + sources + flights.
       setState({
         messages: state.messages.map((message) => {
           if (message.id !== assistantId) return message
-          return withSources({ ...message, content: reply }, sources ?? [])
+          return withFlightResults(
+            withSources({ ...message, content: reply }, sources ?? []),
+            flightResults,
+          )
         }),
         isLoading: false,
         errorCode: null,

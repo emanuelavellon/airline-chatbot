@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getTranslations, translations } from '../i18n/translations'
-import type { ChatErrorCode, ChatRequest, ChatResponse } from '../types/chat'
+import type { ChatErrorCode, ChatFlightResults, ChatRequest, ChatResponse } from '../types/chat'
 import { ChatClientError } from './apiChatService'
 import { createChatController } from './chatController'
 import {
@@ -237,6 +237,144 @@ describe('createChatController', () => {
     expect(controller.getSnapshot().messages).toEqual([])
     expect(controller.getSnapshot().isLoading).toBe(false)
     expect(controller.getSnapshot().errorCode).toBeNull()
+  })
+
+  it('does not create an empty assistant bubble for non-renderable failure flightResults', async () => {
+    let resolveDone!: (value: ChatResponse) => void
+    let capturedHandlers: Parameters<ChatService['sendMessage']>[2]
+
+    const failureResults: ChatFlightResults = {
+      ok: false,
+      errorCode: 'UNSUPPORTED_ROUTE',
+      message: 'No direct simulated route.',
+      isSimulated: true,
+      disclaimer: 'SIMULATED FLIGHT DATA: demo only.',
+      referenceTimezone: 'Asia/Kolkata',
+      supportedAirports: ['DEL', 'BOM', 'BLR', 'LHR', 'JFK', 'DXB'],
+      flights: [],
+    }
+
+    const service: ChatService = {
+      sendMessage: vi.fn((_request, _signal, handlers) => {
+        capturedHandlers = handlers
+        return new Promise<ChatResponse>((resolve) => {
+          resolveDone = resolve
+        })
+      }),
+    }
+
+    const controller = createChatController(service)
+    expect(controller.sendMessage('London to New York on 2099-06-15', 'en')).toBe(true)
+
+    capturedHandlers?.onFlightResults?.(failureResults)
+    // Failure payloads must not open an empty assistant bubble.
+    expect(controller.getSnapshot().messages).toHaveLength(1)
+    expect(controller.getSnapshot().streamPhase).toBe('started')
+
+    capturedHandlers?.onTextDelta?.(
+      'No direct simulated flights operate between these airports. Changing the travel date will not make it available.',
+    )
+    expect(controller.getSnapshot().messages).toHaveLength(2)
+    expect(controller.getSnapshot().messages[1]?.content).toContain('Changing the travel date will not')
+
+    resolveDone({
+      reply:
+        'No direct simulated flights operate between these airports. Changing the travel date will not make it available.',
+      flightResults: failureResults,
+    })
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().isLoading).toBe(false)
+    })
+    expect(controller.getSnapshot().messages[1]?.flightResults).toEqual(failureResults)
+  })
+
+  it('attaches structured flightResults before the first text delta', async () => {
+    let resolveDone!: (value: ChatResponse) => void
+    let capturedHandlers: Parameters<ChatService['sendMessage']>[2]
+
+    const flightResults = {
+      ok: true as const,
+      status: 'FLIGHTS_FOUND' as const,
+      isSimulated: true as const,
+      disclaimer: 'SIMULATED FLIGHT DATA: demo only.',
+      referenceTimezone: 'Asia/Kolkata' as const,
+      currency: 'INR' as const,
+      query: {
+        origin: {
+          code: 'DEL' as const,
+          city: 'New Delhi',
+          name: 'Indira Gandhi International Airport',
+          country: 'India',
+          timezone: 'Asia/Kolkata',
+        },
+        destination: {
+          code: 'BOM' as const,
+          city: 'Mumbai',
+          name: 'Chhatrapati Shivaji Maharaj International Airport',
+          country: 'India',
+          timezone: 'Asia/Kolkata',
+        },
+        date: '2099-06-15',
+      },
+      flights: [
+        {
+          isSimulated: true as const,
+          flightNumber: 'SIM-102',
+          origin: 'DEL' as const,
+          originCity: 'New Delhi',
+          destination: 'BOM' as const,
+          destinationCity: 'Mumbai',
+          departureDate: '2099-06-15',
+          arrivalDate: '2099-06-15',
+          departureTime: '09:30',
+          arrivalTime: '11:45',
+          arrivalDayOffset: 0,
+          duration: '2h 15m',
+          durationMinutes: 135,
+          aircraft: 'Airbus A320neo',
+          priceInr: 6200,
+          currency: 'INR' as const,
+          cabinClass: 'Economy' as const,
+          availableSeats: 18,
+        },
+      ],
+    }
+
+    const service: ChatService = {
+      sendMessage: vi.fn((_request, _signal, handlers) => {
+        capturedHandlers = handlers
+        return new Promise<ChatResponse>((resolve) => {
+          resolveDone = resolve
+        })
+      }),
+    }
+
+    const controller = createChatController(service)
+    expect(controller.sendMessage('DEL to BOM on 2099-06-15', 'en')).toBe(true)
+
+    capturedHandlers?.onFlightResults?.(flightResults)
+    expect(controller.getSnapshot().messages).toHaveLength(2)
+    expect(controller.getSnapshot().messages[1]?.content).toBe('')
+    expect(controller.getSnapshot().messages[1]?.flightResults).toEqual(flightResults)
+    expect(controller.getSnapshot().streamPhase).toBe('searching_flights')
+
+    capturedHandlers?.onTextDelta?.('Found SIM-102 at 09:30.')
+    expect(controller.getSnapshot().messages[1]?.content).toBe('Found SIM-102 at 09:30.')
+    expect(controller.getSnapshot().messages[1]?.flightResults).toEqual(flightResults)
+
+    resolveDone({ reply: 'Found SIM-102 at 09:30.', flightResults })
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().isLoading).toBe(false)
+    })
+    expect(controller.getSnapshot().messages[1]?.flightResults).toEqual(flightResults)
+    // History sent to the service must remain text-only (no client-authored flight facts).
+    expect(service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [{ role: 'user', content: 'DEL to BOM on 2099-06-15' }],
+      }),
+      expect.anything(),
+      expect.anything(),
+    )
   })
 
   it('renders assistant text progressively from stream deltas and supports cancel()', async () => {

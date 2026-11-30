@@ -10,8 +10,9 @@
  *   and genuine chunk capture, but client text is withheld until we know the
  *   turn is text-only (tool args must never leak). Text-only routing then
  *   replays model chunks through the sanitizer (delayed, not simulated).
- * - Final reply after tools (`tool_choice: none`): live client text_delta emission.
- * - Quota fallback summaries are deterministic (not model-streamed).
+ * - Final reply after policy tools (`tool_choice: none`): live client text_delta emission.
+ * - Flight search/details replies are deterministic EN/HI summaries (Phase 6.4; no second Gemma).
+ * - Policy quota-fallback summaries are deterministic (not model-streamed).
  */
 
 import type { ChatLanguage, ChatSource } from '../../shared/chatSchema'
@@ -26,8 +27,13 @@ import {
   ToolValidationError,
   validateSingleChatToolCall,
 } from '../tools/chatTools'
-import { formatDeterministicFlightSummary } from '../tools/flightTools'
+import {
+  formatDeterministicFlightDetails,
+  formatDeterministicFlightSummary,
+  toChatFlightResults,
+} from '../tools/flightTools'
 import { formatDeterministicPolicySummary } from '../tools/policyTools'
+import { groundTextOnlyFlightReply } from './flightGroundingGuard'
 import {
   parseAndStripGroundingStatus,
   resolvePolicyChatSources,
@@ -37,6 +43,7 @@ import {
   GEMMA_MODEL_ID,
   GEMMA_STREAM_GENERATION_CONFIG,
   LlmServiceError,
+  historyTextFromMessages,
   stripInternalReasoning,
   type GemmaMessages,
   type GenerateReplyParams,
@@ -340,23 +347,52 @@ export async function generateChatReplyStream(
       )
     }
 
-    // Text-only routing: replay genuine model chunks (delayed until tool-safe).
-    emitStatus(emit, 'generating')
+    // Text-only routing: sanitize chunks, then ground identity via provider or
+    // attribute clarification — concat(text_delta) === done.reply.
     const sanitizer = new StreamTextSanitizer()
     for (const chunk of firstResult.contentChunks) {
       throwIfAborted(signal)
-      emitTextThroughSanitizer(emit, sanitizer, chunk)
+      sanitizer.push(chunk)
     }
-    const { reply } = finishSanitizerToClient(emit, sanitizer)
+    const flushed = sanitizer.finish()
+    if (!flushed.visibleReply) {
+      throw new LlmServiceError('INVALID_UPSTREAM_RESPONSE', 'Empty AI completion content.')
+    }
+
+    const lastUserMessage = [...params.messages]
+      .reverse()
+      .find((message) => message.role === 'user' && typeof message.content === 'string')
+    const userMessage =
+      typeof lastUserMessage?.content === 'string' ? lastUserMessage.content : ''
+
+    const grounded = await groundTextOnlyFlightReply({
+      language: params.language,
+      userMessage,
+      modelReply: flushed.visibleReply,
+      historyText: historyTextFromMessages(params.messages),
+      flightProvider,
+    })
+
+    if (grounded.resolvedViaProvider) {
+      emitStatus(emit, 'looking_up_flight')
+    }
+    emitStatus(emit, 'generating')
+    if (grounded.flightResults) {
+      emit({ type: 'flight_results', flightResults: grounded.flightResults })
+    }
+    emit({ type: 'text_delta', text: grounded.reply })
 
     const result: GenerateReplyResult = {
-      reply,
+      reply: grounded.reply,
+      ...(grounded.flightResults ? { flightResults: grounded.flightResults } : {}),
       inferencesUsed,
-      toolExecuted: false,
+      toolExecuted: grounded.resolvedViaProvider,
+      ...(grounded.resolvedViaProvider ? { toolName: 'getFlightDetails' as const } : {}),
     }
     emit({
       type: 'done',
       reply: result.reply,
+      ...(result.flightResults ? { flightResults: result.flightResults } : {}),
       inferencesUsed: result.inferencesUsed,
     })
     return result
@@ -383,6 +419,8 @@ export async function generateChatReplyStream(
 
   if (validatedToolCall.kind === 'flight') {
     emitStatus(emit, 'searching_flights')
+  } else if (validatedToolCall.kind === 'flight_details') {
+    emitStatus(emit, 'looking_up_flight')
   } else {
     emitStatus(emit, 'retrieving_policies')
   }
@@ -402,7 +440,9 @@ export async function generateChatReplyStream(
       'PROVIDER_UNAVAILABLE',
       validatedToolCall.kind === 'policy'
         ? 'Policy retrieval service failed.'
-        : 'Flight search service failed.',
+        : validatedToolCall.kind === 'flight_details'
+          ? 'Flight details service failed.'
+          : 'Flight search service failed.',
     )
   }
 
@@ -417,6 +457,44 @@ export async function generateChatReplyStream(
         streaming: true,
       }),
     )
+  } else if (executed.kind === 'flight_details') {
+    console.info(
+      JSON.stringify({
+        event: 'tool_get_flight_details_executed',
+        ok: executed.detailsResult.ok,
+        status: executed.detailsResult.ok
+          ? executed.detailsResult.flight.flightNumber
+          : executed.detailsResult.errorCode,
+        streaming: true,
+      }),
+    )
+
+    emitStatus(emit, 'generating')
+    const detailsReply = formatDeterministicFlightDetails(
+      executed.detailsResult,
+      params.language,
+    )
+    const detailsFlights = executed.detailsResult.ok
+      ? toChatFlightResults(executed.detailsResult.asSearchResult)
+      : undefined
+    if (detailsFlights) {
+      emit({ type: 'flight_results', flightResults: detailsFlights })
+    }
+    emit({ type: 'text_delta', text: detailsReply })
+    const detailsResult: GenerateReplyResult = {
+      reply: detailsReply,
+      ...(detailsFlights ? { flightResults: detailsFlights } : {}),
+      inferencesUsed,
+      toolExecuted: true,
+      toolName: 'getFlightDetails',
+    }
+    emit({
+      type: 'done',
+      reply: detailsResult.reply,
+      ...(detailsResult.flightResults ? { flightResults: detailsResult.flightResults } : {}),
+      inferencesUsed: detailsResult.inferencesUsed,
+    })
+    return detailsResult
   } else {
     console.info(
       JSON.stringify({
@@ -429,8 +507,32 @@ export async function generateChatReplyStream(
         streaming: true,
       }),
     )
+
+    // Phase 6.4 / 6.5.2 — deterministic EN/HI summary (1 inference; no second Gemma).
+    // Emit the same validated flightResults on flight_results and done for both
+    // success and failure payloads. Clients must not render cards when ok:false.
+    emitStatus(emit, 'generating')
+    const flightResults = toChatFlightResults(executed.flightResult)
+    emit({ type: 'flight_results', flightResults })
+    const searchReply = formatDeterministicFlightSummary(executed.flightResult, params.language)
+    emit({ type: 'text_delta', text: searchReply })
+    const searchResult: GenerateReplyResult = {
+      reply: searchReply,
+      flightResults,
+      inferencesUsed,
+      toolExecuted: true,
+      toolName: 'searchFlights',
+    }
+    emit({
+      type: 'done',
+      reply: searchResult.reply,
+      flightResults: searchResult.flightResults,
+      inferencesUsed: searchResult.inferencesUsed,
+    })
+    return searchResult
   }
 
+  // Policy path only: final Gemma inference with quota reservation.
   try {
     await params.reserveQuota?.()
     inferencesUsed += 1
@@ -440,22 +542,22 @@ export async function generateChatReplyStream(
         JSON.stringify({
           event: 'llm_second_inference_quota_fallback',
           language: params.language,
-          tool: validatedToolCall.kind,
+          tool: 'policy',
           streaming: true,
         }),
       )
       emitStatus(emit, 'generating')
-      const fallbackReply =
-        executed.kind === 'flight'
-          ? formatDeterministicFlightSummary(executed.flightResult, params.language)
-          : formatDeterministicPolicySummary(executed.policyResult, params.language)
+      const fallbackReply = formatDeterministicPolicySummary(
+        executed.policyResult,
+        params.language,
+      )
 
       emit({ type: 'text_delta', text: fallbackReply })
       const result: GenerateReplyResult = {
         reply: fallbackReply,
         inferencesUsed,
         toolExecuted: true,
-        toolName: validatedToolCall.kind === 'flight' ? 'searchFlights' : 'lookupAirlinePolicies',
+        toolName: 'lookupAirlinePolicies',
         usedQuotaFallback: true,
       }
       emit({
@@ -499,29 +601,6 @@ export async function generateChatReplyStream(
     assistantToolCallMessage,
     toolResultMessage,
   ]
-
-  if (executed.kind !== 'policy') {
-    const { reply } = await streamFinalTextGeneration({
-      ai,
-      messages: followUpMessages,
-      language: params.language,
-      emit,
-      signal,
-      expectGroundingTrailer: false,
-    })
-    const result: GenerateReplyResult = {
-      reply,
-      inferencesUsed,
-      toolExecuted: true,
-      toolName: 'searchFlights',
-    }
-    emit({
-      type: 'done',
-      reply: result.reply,
-      inferencesUsed: result.inferencesUsed,
-    })
-    return result
-  }
 
   const { reply, sources } = await streamFinalTextGeneration({
     ai,

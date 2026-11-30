@@ -33,6 +33,21 @@ export interface Translations {
   knowledgeBaseIndexedNotice: string
   knowledgeBaseReferenceKind: string
   knowledgeBaseOpenSource: string
+  flightResultsTitle: string
+  flightSimulatedBadge: string
+  flightSimulatedNotice: string
+  flightEmptyNotice: string
+  flightDeparture: string
+  flightArrival: string
+  flightDuration: string
+  flightCabin: string
+  flightAircraft: string
+  flightFare: string
+  flightSeats: string
+  flightNextDay: (offset: number) => string
+  flightCabinEconomy: string
+  flightCabinPremiumEconomy: string
+  flightCabinBusiness: string
 }
 
 export const LANGUAGE_NAMES: Record<Language, string> = {
@@ -68,6 +83,7 @@ export const translations: Record<Language, Translations> = {
       started: 'Starting…',
       routing: 'Understanding your question…',
       searching_flights: 'Searching simulated flights…',
+      looking_up_flight: 'Looking up simulated flight details…',
       retrieving_policies: 'Retrieving official policy excerpts…',
       generating: 'Writing a reply…',
       resolving_sources: 'Preparing knowledge base references…',
@@ -91,9 +107,25 @@ export const translations: Record<Language, Translations> = {
     charactersLeft: (count) => `${count} characters left`,
     knowledgeBaseReferencesTitle: 'Knowledge base references',
     knowledgeBaseIndexedNotice:
-      'These links come from previously indexed official documents in the demo knowledge base — not from live web browsing.',
+      'Retrieved from indexed official policy documents in this demo knowledge base — not live web browsing, not simulated flight inventory, and not claim-level citation verification.',
     knowledgeBaseReferenceKind: 'Retrieved reference',
     knowledgeBaseOpenSource: 'Open official source',
+    flightResultsTitle: 'Simulated flight options',
+    flightSimulatedBadge: 'Simulated',
+    flightSimulatedNotice:
+      'Simulated demo inventory only — not real schedules, fares, or seats, and not a retrieved policy document.',
+    flightEmptyNotice: 'No simulated flights matched this search.',
+    flightDeparture: 'Departure',
+    flightArrival: 'Arrival',
+    flightDuration: 'Duration',
+    flightCabin: 'Cabin',
+    flightAircraft: 'Aircraft',
+    flightFare: 'Fare',
+    flightSeats: 'Seats',
+    flightNextDay: (offset) => (offset === 1 ? '+1 day' : `+${offset} days`),
+    flightCabinEconomy: 'Economy',
+    flightCabinPremiumEconomy: 'Premium Economy',
+    flightCabinBusiness: 'Business',
   },
   hi: {
     demoBadge: 'स्वतंत्र डेमो · Air India की आधिकारिक सेवा नहीं',
@@ -122,6 +154,7 @@ export const translations: Record<Language, Translations> = {
       started: 'शुरू हो रहा है…',
       routing: 'आपका प्रश्न समझा जा रहा है…',
       searching_flights: 'सिम्युलेटेड उड़ानें खोजी जा रही हैं…',
+      looking_up_flight: 'सिम्युलेटेड उड़ान विवरण देखा जा रहा है…',
       retrieving_policies: 'आधिकारिक नीति अंश प्राप्त किए जा रहे हैं…',
       generating: 'उत्तर लिखा जा रहा है…',
       resolving_sources: 'ज्ञान आधार संदर्भ तैयार किए जा रहे हैं…',
@@ -146,9 +179,25 @@ export const translations: Record<Language, Translations> = {
     charactersLeft: (count) => `${count} अक्षर शेष`,
     knowledgeBaseReferencesTitle: 'ज्ञान आधार संदर्भ',
     knowledgeBaseIndexedNotice:
-      'ये लिंक डेमो ज्ञान आधार में पहले से अनुक्रमित आधिकारिक दस्तावेज़ों से हैं — लाइव वेब ब्राउज़िंग से नहीं।',
+      'डेमो ज्ञान आधार में अनुक्रमित आधिकारिक नीति दस्तावेज़ों से प्राप्त — लाइव वेब ब्राउज़िंग नहीं, सिम्युलेटेड उड़ान सूची नहीं, और दावा-स्तरीय citation सत्यापन नहीं।',
     knowledgeBaseReferenceKind: 'प्राप्त संदर्भ',
     knowledgeBaseOpenSource: 'आधिकारिक स्रोत खोलें',
+    flightResultsTitle: 'सिम्युलेटेड उड़ान विकल्प',
+    flightSimulatedBadge: 'सिम्युलेटेड',
+    flightSimulatedNotice:
+      'केवल सिम्युलेटेड डेमो सूची — वास्तविक समय-सारणी, किराए या सीटें नहीं, और प्राप्त नीति दस्तावेज़ नहीं।',
+    flightEmptyNotice: 'इस खोज से कोई सिम्युलेटेड उड़ान नहीं मिली।',
+    flightDeparture: 'प्रस्थान',
+    flightArrival: 'आगमन',
+    flightDuration: 'अवधि',
+    flightCabin: 'केबिन',
+    flightAircraft: 'विमान',
+    flightFare: 'किराया',
+    flightSeats: 'सीटें',
+    flightNextDay: (offset) => (offset === 1 ? '+1 दिन' : `+${offset} दिन`),
+    flightCabinEconomy: 'इकॉनमी',
+    flightCabinPremiumEconomy: 'प्रीमियम इकॉनमी',
+    flightCabinBusiness: 'बिज़नेस',
   },
 }
 

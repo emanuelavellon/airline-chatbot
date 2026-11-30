@@ -1,5 +1,6 @@
 import type { ChatMessage, Language } from '../types/chat'
 import { BrandMark } from './BrandMark'
+import { FlightResults, type FlightResultsCopy } from './FlightResults'
 import {
   KnowledgeBaseReferences,
   type KnowledgeBaseReferenceCopy,
@@ -12,6 +13,7 @@ interface MessageBubbleProps {
   assistantLabel: string
   language: Language
   knowledgeBaseCopy: KnowledgeBaseReferenceCopy
+  flightResultsCopy: FlightResultsCopy
 }
 
 export function MessageBubble({
@@ -20,6 +22,7 @@ export function MessageBubble({
   assistantLabel,
   language,
   knowledgeBaseCopy,
+  flightResultsCopy,
 }: MessageBubbleProps) {
   if (message.role === 'user') {
     return (
@@ -33,13 +36,29 @@ export function MessageBubble({
   }
 
   const sources = message.sources ?? []
+  const flightResults = message.flightResults
+  const hasText = message.content.trim().length > 0
+  const hasRenderableFlights = flightResults?.ok === true
+  const hasSources = sources.length > 0
+
+  // Avoid empty assistant chrome while waiting for visible text or structured content.
+  if (!hasText && !hasRenderableFlights && !hasSources) {
+    return null
+  }
 
   return (
     <article className="flex items-start gap-3" aria-label={assistantLabel}>
       <BrandMark className="size-8 shrink-0" />
       <div className="max-w-[85%] min-w-0 rounded-2xl rounded-tl-sm border border-ivory-200 bg-white px-4 py-3 text-burgundy-950 shadow-sm sm:max-w-[75%]">
-        <MarkdownContent content={message.content} />
-        {sources.length > 0 ? (
+        {hasText ? <MarkdownContent content={message.content} /> : null}
+        {hasRenderableFlights && flightResults ? (
+          <FlightResults
+            flightResults={flightResults}
+            language={language}
+            copy={flightResultsCopy}
+          />
+        ) : null}
+        {hasSources ? (
           <KnowledgeBaseReferences
             sources={sources}
             language={language}

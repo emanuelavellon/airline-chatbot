@@ -1,5 +1,5 @@
 /**
- * Phase 6.1 — Deterministic evaluation checks.
+ * Phase 6.1 / 6.5.1 — Deterministic evaluation checks.
  *
  * Important: outcomes are labeled by check kind. Keyword / structural passes
  * are NEVER equivalent to verified semantic accuracy, relevance, or grounding.
@@ -7,7 +7,14 @@
 
 import type { ChatSource } from '../../shared/chatSchema'
 import type { ChatStreamStatusPhase } from '../../shared/chatStreamSchema'
+import {
+  chatFlightResultsSchema,
+  type ChatFlightResults,
+  type ChatSimulatedFlight,
+} from '../../shared/flightResultsSchema'
 import type {
+  LlmEvalExpectedFlight,
+  LlmEvalFlightResultsExpectations,
   LlmEvalSourceExpectations,
   LlmEvalToolExpectations,
   LlmEvalToolName,
@@ -22,6 +29,7 @@ export type DeterministicCheckKind =
   | 'inference_count'
   | 'source_presence'
   | 'marker_leak'
+  | 'flight_results'
 
 export type DeterministicCheckResult = {
   id: string
@@ -37,8 +45,12 @@ export type StreamObservation = {
   textDeltas: string[]
   concatenatedText: string
   sourcesFromEvent: ChatSource[] | undefined
+  /** Structured flights from the SSE `flight_results` event (Phase 6.5.1). */
+  flightResultsFromEvent: ChatFlightResults | undefined
   doneReply: string | null
   doneSources: ChatSource[] | undefined
+  /** Structured flights from `done.flightResults` (Phase 6.5.1). */
+  doneFlightResults: ChatFlightResults | undefined
   inferencesUsed: number | null
   errorCode: string | null
   errorMessage: string | null
@@ -64,11 +76,12 @@ const INTERNAL_MARKER_PATTERNS: ReadonlyArray<{ id: string; pattern: RegExp }> =
 ]
 
 /**
- * Keyword synonym groups for unit abbreviations only.
+ * Keyword synonym groups for unit abbreviations and localized simulation labels.
  * Expanding these does not relax numeric expectations (e.g. still require `7`).
  */
 const KEYWORD_SYNONYM_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
   ['kg', 'किलो', 'किलोग्राम', 'किग्रा', 'kilogram', 'kilograms'],
+  ['simulated', 'fictional', 'demo', 'सिम्युलेटेड', 'डेमो', 'काल्पनिक'],
 ]
 
 function expandKeywordSynonyms(needle: string): string[] {
@@ -92,6 +105,9 @@ function toolsFromStatusPhases(phases: readonly ChatStreamStatusPhase[]): Set<Ll
   const tools = new Set<LlmEvalToolName>()
   if (phases.includes('searching_flights')) {
     tools.add('searchFlights')
+  }
+  if (phases.includes('looking_up_flight')) {
+    tools.add('getFlightDetails')
   }
   if (phases.includes('retrieving_policies')) {
     tools.add('lookupAirlinePolicies')
@@ -183,14 +199,17 @@ function checkKeywordExpectations(
       includesInsensitive(reply, 'simulated') ||
       includesInsensitive(reply, 'fictional') ||
       includesInsensitive(reply, 'demo') ||
-      includesInsensitive(reply, 'not real')
+      includesInsensitive(reply, 'not real') ||
+      includesInsensitive(reply, 'सिम्युलेटेड') ||
+      includesInsensitive(reply, 'डेमो') ||
+      includesInsensitive(reply, 'काल्पनिक')
     results.push({
       id: 'simulated_flight_label',
       kind: 'keyword_match',
       passed,
       detail: passed
-        ? 'Reply includes a simulated/fictional flight label keyword.'
-        : 'Reply missing simulated/fictional/demo label keywords.',
+        ? 'Reply includes a simulated/fictional/demo (EN/HI) flight label keyword.'
+        : 'Reply missing simulated/fictional/demo/सिम्युलेटेड/डेमो/काल्पनिक label keywords.',
       notSemanticAccuracy: true,
     })
   }
@@ -373,6 +392,324 @@ function checkMarkers(reply: string): DeterministicCheckResult[] {
   })
 }
 
+function parseObservedFlightResults(
+  raw: ChatFlightResults | undefined,
+  label: string,
+): { parsed: ChatFlightResults | null; error: string | null } {
+  if (raw === undefined) {
+    return { parsed: null, error: null }
+  }
+  const parsed = chatFlightResultsSchema.safeParse(raw)
+  if (!parsed.success) {
+    return {
+      parsed: null,
+      error: `${label} failed schema validation: ${parsed.error.issues
+        .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+        .join('; ')}`,
+    }
+  }
+  return { parsed: parsed.data, error: null }
+}
+
+function flightResultsEqual(a: ChatFlightResults, b: ChatFlightResults): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function matchExpectedFlight(
+  actual: ChatSimulatedFlight,
+  expected: LlmEvalExpectedFlight,
+): string | null {
+  if (expected.isSimulated !== undefined && actual.isSimulated !== expected.isSimulated) {
+    return `isSimulated=${String(actual.isSimulated)} (expected ${String(expected.isSimulated)})`
+  }
+  if (expected.origin !== undefined && actual.origin !== expected.origin) {
+    return `origin=${actual.origin} (expected ${expected.origin})`
+  }
+  if (expected.destination !== undefined && actual.destination !== expected.destination) {
+    return `destination=${actual.destination} (expected ${expected.destination})`
+  }
+  if (expected.departureDate !== undefined && actual.departureDate !== expected.departureDate) {
+    return `departureDate=${actual.departureDate} (expected ${expected.departureDate})`
+  }
+  if (expected.departureTime !== undefined && actual.departureTime !== expected.departureTime) {
+    return `departureTime=${actual.departureTime} (expected ${expected.departureTime})`
+  }
+  if (expected.arrivalTime !== undefined && actual.arrivalTime !== expected.arrivalTime) {
+    return `arrivalTime=${actual.arrivalTime} (expected ${expected.arrivalTime})`
+  }
+  if (expected.priceInr !== undefined && actual.priceInr !== expected.priceInr) {
+    return `priceInr=${actual.priceInr} (expected ${expected.priceInr})`
+  }
+  if (expected.aircraft !== undefined && actual.aircraft !== expected.aircraft) {
+    return `aircraft=${actual.aircraft} (expected ${expected.aircraft})`
+  }
+  if (expected.availableSeats !== undefined && actual.availableSeats !== expected.availableSeats) {
+    return `availableSeats=${actual.availableSeats} (expected ${expected.availableSeats})`
+  }
+  return null
+}
+
+function resolveCanonicalFlightResults(
+  observation: StreamObservation,
+): {
+  results: DeterministicCheckResult[]
+  payload: ChatFlightResults | null
+} {
+  const results: DeterministicCheckResult[] = []
+  const fromEvent = parseObservedFlightResults(
+    observation.flightResultsFromEvent,
+    'flight_results event',
+  )
+  const fromDone = parseObservedFlightResults(observation.doneFlightResults, 'done.flightResults')
+
+  if (fromEvent.error) {
+    results.push({
+      id: 'flight_results_event_schema',
+      kind: 'flight_results',
+      passed: false,
+      detail: fromEvent.error,
+      notSemanticAccuracy: true,
+    })
+  } else if (observation.flightResultsFromEvent !== undefined) {
+    results.push({
+      id: 'flight_results_event_schema',
+      kind: 'flight_results',
+      passed: true,
+      detail: 'flight_results event matches chatFlightResultsSchema.',
+      notSemanticAccuracy: true,
+    })
+  }
+
+  if (fromDone.error) {
+    results.push({
+      id: 'flight_results_done_schema',
+      kind: 'flight_results',
+      passed: false,
+      detail: fromDone.error,
+      notSemanticAccuracy: true,
+    })
+  } else if (observation.doneFlightResults !== undefined) {
+    results.push({
+      id: 'flight_results_done_schema',
+      kind: 'flight_results',
+      passed: true,
+      detail: 'done.flightResults matches chatFlightResultsSchema.',
+      notSemanticAccuracy: true,
+    })
+  }
+
+  const payload = fromDone.parsed ?? fromEvent.parsed
+  return { results, payload }
+}
+
+function checkFlightResultsExpectations(
+  observation: StreamObservation,
+  expectations: LlmEvalFlightResultsExpectations,
+): DeterministicCheckResult[] {
+  const { results, payload } = resolveCanonicalFlightResults(observation)
+  const eventPayload = parseObservedFlightResults(
+    observation.flightResultsFromEvent,
+    'flight_results event',
+  ).parsed
+  const donePayload = parseObservedFlightResults(
+    observation.doneFlightResults,
+    'done.flightResults',
+  ).parsed
+
+  if (
+    expectations.requireEventDoneConsistency &&
+    eventPayload !== null &&
+    donePayload !== null
+  ) {
+    const consistent = flightResultsEqual(eventPayload, donePayload)
+    results.push({
+      id: 'flight_results_event_done_consistency',
+      kind: 'flight_results',
+      passed: consistent,
+      detail: consistent
+        ? 'flight_results event matches done.flightResults.'
+        : 'flight_results event and done.flightResults payloads differ.',
+      notSemanticAccuracy: true,
+    })
+  } else if (
+    expectations.requireEventDoneConsistency &&
+    (observation.flightResultsFromEvent !== undefined) !==
+      (observation.doneFlightResults !== undefined)
+  ) {
+    results.push({
+      id: 'flight_results_event_done_consistency',
+      kind: 'flight_results',
+      passed: false,
+      detail:
+        'flight_results event and done.flightResults presence disagree (one missing).',
+      notSemanticAccuracy: true,
+    })
+  }
+
+  if (expectations.expectation === 'optional') {
+    results.push({
+      id: 'flight_results_optional',
+      kind: 'flight_results',
+      passed: true,
+      detail:
+        payload === null
+          ? 'Structured flight results optional; none observed.'
+          : 'Structured flight results optional; payload observed.',
+      notSemanticAccuracy: true,
+    })
+    return results
+  }
+
+  if (expectations.expectation === 'forbidden') {
+    if (payload === null) {
+      results.push({
+        id: 'flight_results_forbidden',
+        kind: 'flight_results',
+        passed: true,
+        detail: 'No structured flight results attached (as expected).',
+        notSemanticAccuracy: true,
+      })
+    } else if (payload.ok && payload.flights.length > 0) {
+      results.push({
+        id: 'flight_results_forbidden',
+        kind: 'flight_results',
+        passed: false,
+        detail: `Forbidden success flight inventory present (${payload.flights.length} flights).`,
+        notSemanticAccuracy: true,
+      })
+    } else if (!payload.ok) {
+      results.push({
+        id: 'flight_results_forbidden',
+        kind: 'flight_results',
+        passed: payload.flights.length === 0,
+        detail:
+          payload.flights.length === 0
+            ? 'Failure payload with empty flights (no fabricated inventory).'
+            : 'Failure payload unexpectedly includes flights.',
+        notSemanticAccuracy: true,
+      })
+    } else {
+      results.push({
+        id: 'flight_results_forbidden',
+        kind: 'flight_results',
+        passed: true,
+        detail: 'Success payload with empty flights (no fabricated inventory).',
+        notSemanticAccuracy: true,
+      })
+    }
+    return results
+  }
+
+  if (payload === null) {
+    results.push({
+      id: 'flight_results_required',
+      kind: 'flight_results',
+      passed: false,
+      detail:
+        expectations.expectation === 'failure'
+          ? 'Expected failure flightResults payload but none were observed.'
+          : 'Expected structured flightResults but none were observed (prose-only is insufficient).',
+      notSemanticAccuracy: true,
+    })
+    return results
+  }
+
+  if (expectations.expectation === 'failure') {
+    const isFailure = payload.ok === false
+    results.push({
+      id: 'flight_results_failure_shape',
+      kind: 'flight_results',
+      passed: isFailure,
+      detail: isFailure
+        ? `Failure flightResults observed (errorCode=${payload.errorCode}).`
+        : 'Expected ok:false flightResults but received a success payload.',
+      notSemanticAccuracy: true,
+    })
+
+    if (isFailure) {
+      results.push({
+        id: 'flight_results_failure_empty',
+        kind: 'flight_results',
+        passed: payload.flights.length === 0,
+        detail:
+          payload.flights.length === 0
+            ? 'Failure payload has empty flights (no fabricated inventory).'
+            : `Failure payload unexpectedly lists ${payload.flights.length} flights.`,
+        notSemanticAccuracy: true,
+      })
+
+      if (expectations.expectedErrorCodes.length > 0) {
+        const matched = expectations.expectedErrorCodes.includes(payload.errorCode)
+        results.push({
+          id: 'flight_results_error_code',
+          kind: 'flight_results',
+          passed: matched,
+          detail: matched
+            ? `errorCode ${payload.errorCode} matched expectation.`
+            : `errorCode ${payload.errorCode} not in [${expectations.expectedErrorCodes.join(', ')}].`,
+          notSemanticAccuracy: true,
+        })
+      }
+    }
+
+    return results
+  }
+
+  // expectation === 'required'
+  results.push({
+    id: 'flight_results_required',
+    kind: 'flight_results',
+    passed: payload.ok === true,
+    detail:
+      payload.ok === true
+        ? `Success flightResults observed (${payload.flights.length} flights).`
+        : `Expected success flightResults but got ok:false (${payload.errorCode}).`,
+    notSemanticAccuracy: true,
+  })
+
+  if (!payload.ok) {
+    return results
+  }
+
+  results.push({
+    id: 'flight_results_simulated_flag',
+    kind: 'flight_results',
+    passed: payload.isSimulated === true,
+    detail:
+      payload.isSimulated === true
+        ? 'Payload isSimulated=true.'
+        : 'Success payload missing isSimulated=true.',
+    notSemanticAccuracy: true,
+  })
+
+  for (const expected of expectations.expectedFlights) {
+    const actual = payload.flights.find((flight) => flight.flightNumber === expected.flightNumber)
+    if (!actual) {
+      results.push({
+        id: `flight_results_flight_${expected.flightNumber}`,
+        kind: 'flight_results',
+        passed: false,
+        detail: `Missing structured flight ${expected.flightNumber}.`,
+        notSemanticAccuracy: true,
+      })
+      continue
+    }
+    const mismatch = matchExpectedFlight(actual, expected)
+    results.push({
+      id: `flight_results_flight_${expected.flightNumber}`,
+      kind: 'flight_results',
+      passed: mismatch === null,
+      detail:
+        mismatch === null
+          ? `Structured flight ${expected.flightNumber} matched fixture attributes.`
+          : `Structured flight ${expected.flightNumber} mismatch: ${mismatch}.`,
+      notSemanticAccuracy: true,
+    })
+  }
+
+  return results
+}
+
 export function runDeterministicChecks(
   observation: StreamObservation,
   expectations: LlmEvalTurnExpectations,
@@ -422,6 +759,7 @@ export function runDeterministicChecks(
   results.push(...checkKeywordExpectations(reply, expectations.reply))
   results.push(...checkSourceExpectations(finalSources(observation), expectations.sources))
   results.push(...checkToolExpectations(observation.statusPhases, expectations.tools))
+  results.push(...checkFlightResultsExpectations(observation, expectations.flightResults))
 
   if (expectations.inferences.min !== undefined || expectations.inferences.max !== undefined) {
     const used = observation.inferencesUsed

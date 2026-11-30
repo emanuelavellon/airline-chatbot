@@ -1,6 +1,14 @@
-# Phase 6.1 — Manual Review Rubric
+# Phase 6.1+ — Manual Review Rubric
 
 Use this rubric for **human** scoring of LLM evaluation turns. Automated checks in the runner are limited to keyword/structural/stream/tool/source/inference signals and **must not** be treated as verified semantic accuracy.
+
+Any agent- or script-assisted review notes (including Phase 6.4 / 6.4.2 baseline commentary in `PROJECT_STATUS.md`) must be labeled **automated assistance** — they are not human-finalized scores and do not establish `verified_citation` or claim-level citation verification.
+
+### Check-in domestic vs international (Phase 6.4.2)
+When scoring Hindi/English check-in answers against the indexed FAQ:
+- Opening window: **48 hours** before departure (both domestic and international) when the excerpts say so.
+- Closing cut-offs (when mentioned): typically **~1 hour domestic** / **~2 hours international** — do **not** reward swapped labels (`घरेलू` ↔ `अंतरराष्ट्रीय`).
+- Attached KB `sources[]` means source handling succeeded, not claim-level verification.
 
 ## Score scale (per dimension)
 

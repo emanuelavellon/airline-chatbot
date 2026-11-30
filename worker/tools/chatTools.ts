@@ -1,18 +1,22 @@
 /**
- * Combined allowlisted chat tools (flight search + policy retrieval).
+ * Combined allowlisted chat tools (flight search + flight details + policy retrieval).
  * Intent is selected by Gemma tool_choice=auto — no extra classifier inference.
  */
 
 import { z } from 'zod'
-import { flightSearchArgsSchema } from '../schemas/flightSchema'
+import { flightDetailsArgsSchema, flightSearchArgsSchema } from '../schemas/flightSchema'
 import type { FlightProvider } from '../services/flightProvider'
 import type { PolicyRetrievalResult } from '../services/policyRetrievalService'
 import {
   executeAllowlistedToolCall,
+  executeGetFlightDetailsToolCall,
   FLIGHT_TOOLS,
+  GET_FLIGHT_DETAILS_TOOL,
+  GET_FLIGHT_DETAILS_TOOL_NAME,
   SEARCH_FLIGHTS_TOOL,
   SEARCH_FLIGHTS_TOOL_NAME,
   ToolValidationError,
+  type ValidatedGetFlightDetailsToolCall,
   type ValidatedToolCall as ValidatedFlightToolCall,
 } from './flightTools'
 import {
@@ -28,6 +32,7 @@ export { ToolValidationError }
 
 export const CHAT_TOOLS: NonNullable<Ai_Cf_Google_Gemma_4_26B_A4B_It_Input['tools']> = [
   SEARCH_FLIGHTS_TOOL,
+  GET_FLIGHT_DETAILS_TOOL,
   LOOKUP_AIRLINE_POLICIES_TOOL,
 ]
 
@@ -47,6 +52,10 @@ export type ValidatedFlightCall = ValidatedFlightToolCall & {
   kind: 'flight'
 }
 
+export type ValidatedFlightDetailsCall = ValidatedGetFlightDetailsToolCall & {
+  kind: 'flight_details'
+}
+
 export type ValidatedPolicyCall = {
   kind: 'policy'
   id: string
@@ -55,7 +64,10 @@ export type ValidatedPolicyCall = {
   args: PolicyLookupArgs
 }
 
-export type ValidatedChatToolCall = ValidatedFlightCall | ValidatedPolicyCall
+export type ValidatedChatToolCall =
+  | ValidatedFlightCall
+  | ValidatedFlightDetailsCall
+  | ValidatedPolicyCall
 
 export function validateSingleChatToolCall(
   rawToolCalls: readonly unknown[],
@@ -101,6 +113,23 @@ export function validateSingleChatToolCall(
     }
   }
 
+  if (fn.name === GET_FLIGHT_DETAILS_TOOL_NAME) {
+    const parsedArgs = flightDetailsArgsSchema.safeParse(decodedArguments)
+    if (!parsedArgs.success) {
+      throw new ToolValidationError(
+        'INVALID_TOOL_ARGUMENTS',
+        'Tool arguments failed schema validation.',
+      )
+    }
+    return {
+      kind: 'flight_details',
+      id,
+      name: GET_FLIGHT_DETAILS_TOOL_NAME,
+      rawArguments: fn.arguments,
+      args: parsedArgs.data,
+    }
+  }
+
   if (fn.name === LOOKUP_AIRLINE_POLICIES_TOOL_NAME) {
     const parsedArgs = policyLookupArgsSchema.safeParse(decodedArguments)
     if (!parsedArgs.success) {
@@ -122,7 +151,16 @@ export function validateSingleChatToolCall(
 }
 
 export type ChatToolExecutionResult =
-  | { kind: 'flight'; toolResultJson: string; flightResult: Awaited<ReturnType<FlightProvider['searchFlights']>> }
+  | {
+      kind: 'flight'
+      toolResultJson: string
+      flightResult: Awaited<ReturnType<FlightProvider['searchFlights']>>
+    }
+  | {
+      kind: 'flight_details'
+      toolResultJson: string
+      detailsResult: Awaited<ReturnType<FlightProvider['getFlightDetails']>>
+    }
   | { kind: 'policy'; toolResultJson: string; policyResult: PolicyRetrievalResult }
 
 export async function executeChatToolCall(
@@ -138,6 +176,15 @@ export async function executeChatToolCall(
       kind: 'flight',
       toolResultJson: JSON.stringify(flightResult),
       flightResult,
+    }
+  }
+
+  if (toolCall.kind === 'flight_details') {
+    const detailsResult = await executeGetFlightDetailsToolCall(toolCall, deps.flightProvider)
+    return {
+      kind: 'flight_details',
+      toolResultJson: JSON.stringify(detailsResult),
+      detailsResult,
     }
   }
 

@@ -76,6 +76,33 @@ export const flightSearchArgsSchema = z.strictObject({
 })
 
 /**
+ * Phase 6.3.2 — Lookup one simulated flight by identifier + date.
+ * At least one of flightNumber or departureTime is required.
+ * Origin/destination are optional disambiguators resolved from conversation context by the model.
+ */
+export const flightDetailsArgsSchema = z
+  .strictObject({
+    date: z.string().trim().min(1, 'Travel date is required.'),
+    flightNumber: z.string().trim().min(1).optional(),
+    departureTime: z.string().trim().min(1).optional(),
+    origin: z.string().trim().min(1).optional(),
+    destination: z.string().trim().min(1).optional(),
+  })
+  .refine((data) => Boolean(data.flightNumber || data.departureTime), {
+    message: 'Provide flightNumber and/or departureTime.',
+    path: ['flightNumber'],
+  })
+
+export const flightDetailsErrorCodeSchema = z.enum([
+  'INVALID_ARGUMENTS',
+  'INVALID_DATE',
+  'PAST_DATE',
+  'UNSUPPORTED_AIRPORT',
+  'FLIGHT_NOT_FOUND',
+  'FLIGHT_AMBIGUOUS',
+])
+
+/**
  * Schema for a concrete simulated flight derived for a specific travel date.
  */
 export const simulatedFlightSchema = z.strictObject({
@@ -145,9 +172,41 @@ export type CabinClass = z.infer<typeof cabinClassSchema>
 export type FlightScheduleRecord = z.infer<typeof flightScheduleRecordSchema>
 export type FlightDataset = z.infer<typeof flightDatasetSchema>
 export type FlightSearchArgs = z.input<typeof flightSearchArgsSchema>
+export type FlightDetailsArgs = z.input<typeof flightDetailsArgsSchema>
+export type FlightDetailsErrorCode = z.infer<typeof flightDetailsErrorCodeSchema>
 export type SimulatedFlight = z.infer<typeof simulatedFlightSchema>
 export type FlightSearchStatus = z.infer<typeof flightSearchStatusSchema>
 export type FlightSearchErrorCode = z.infer<typeof flightSearchErrorCodeSchema>
 export type FlightSearchSuccess = z.infer<typeof flightSearchSuccessSchema>
 export type FlightSearchFailure = z.infer<typeof flightSearchFailureSchema>
 export type FlightSearchResult = z.infer<typeof flightSearchResultSchema>
+
+export type FlightDetailsSuccess = {
+  ok: true
+  isSimulated: true
+  disclaimer: string
+  referenceTimezone: typeof REFERENCE_TIMEZONE
+  currency: typeof SIMULATED_CURRENCY
+  query: {
+    date: string
+    flightNumber?: string
+    departureTime?: string
+    origin?: z.infer<typeof airportMetadataSchema>
+    destination?: z.infer<typeof airportMetadataSchema>
+  }
+  flight: SimulatedFlight
+  /** Same shape as a one-flight search success — used for UI cards. */
+  asSearchResult: FlightSearchSuccess
+}
+
+export type FlightDetailsFailure = {
+  ok: false
+  errorCode: FlightDetailsErrorCode
+  message: string
+  isSimulated: true
+  disclaimer: string
+  referenceTimezone: typeof REFERENCE_TIMEZONE
+  candidates: SimulatedFlight[]
+}
+
+export type FlightDetailsResult = FlightDetailsSuccess | FlightDetailsFailure

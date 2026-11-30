@@ -188,46 +188,27 @@ describe('POST /api/chat/stream (mocked)', () => {
     }
   })
 
-  it('Phase 5.1.1: flight stream concat(text_delta) === done.reply and keeps journey/from spaces', async () => {
+  it('Phase 6.4: flight stream uses deterministic summary (1 inference) with concat integrity', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
-    let call = 0
     const { env } = createMockEnv({
-      aiRunImpl: async () => {
-        call += 1
-        if (call === 1) {
-          return sseReadableStream([
-            openaiSseChunk({
-              toolCalls: [
-                {
-                  index: 0,
-                  id: 'call_flights',
-                  type: 'function',
-                  function: {
-                    name: 'searchFlights',
-                    arguments: '{"origin":"DEL","destination":"BOM","date":"2099-06-15"}',
-                  },
+      aiRunImpl: async () =>
+        sseReadableStream([
+          openaiSseChunk({
+            toolCalls: [
+              {
+                index: 0,
+                id: 'call_flights',
+                type: 'function',
+                function: {
+                  name: 'searchFlights',
+                  arguments: '{"origin":"DEL","destination":"BOM","date":"2099-06-15"}',
                 },
-              ],
-              finishReason: 'tool_calls',
-            }),
-            sseDone(),
-          ])
-        }
-
-        // Reproduce live fragmentation: spaces arrive as leading characters of chunks.
-        const frames = [
-          openaiSseChunk({ content: 'Here are simulated flights for your' }),
-          openaiSseChunk({ content: ' journey' }),
-          openaiSseChunk({ content: ' from' }),
-          openaiSseChunk({ content: ' DEL to BOM.\n\n' }),
-          openaiSseChunk({ content: '1. **SIM-101**\n' }),
-          openaiSseChunk({ content: '2. ' }),
-          openaiSseChunk({ content: '**Airline Policies** apply.' }),
-          openaiSseChunk({ finishReason: 'stop' }),
+              },
+            ],
+            finishReason: 'tool_calls',
+          }),
           sseDone(),
-        ]
-        return sseReadableStream(frames)
-      },
+        ]),
     })
 
     const response = await postChatStream(
@@ -239,14 +220,99 @@ describe('POST /api/chat/stream (mocked)', () => {
       .filter((e) => e.type === 'text_delta')
       .map((e) => (e.type === 'text_delta' ? e.text : ''))
       .join('')
+    const flightEvent = events.find((e) => e.type === 'flight_results')
+    expect(flightEvent?.type).toBe('flight_results')
+
     const done = events.find((e) => e.type === 'done')
     expect(done?.type).toBe('done')
     if (done?.type === 'done') {
       expect(joined).toBe(done.reply)
-      expect(done.reply).toContain('journey from')
-      expect(done.reply).not.toContain('journeyfrom')
-      expect(done.reply).toContain('2. **Airline Policies**')
-      expect(done.reply).not.toContain('2.**Airline')
+      expect(done.reply).toContain('simulated options')
+      expect(done.reply).toContain('SIM-')
+      expect(done.reply).toContain('cards')
+      expect(done.reply).not.toContain('Airbus')
+      expect(done.inferencesUsed).toBe(1)
+      expect(done.flightResults).toEqual(
+        flightEvent?.type === 'flight_results' ? flightEvent.flightResults : undefined,
+      )
+    }
+  })
+
+  it('Phase 6.5.2: search failure/empty states emit matching flight_results and done.flightResults', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+
+    async function runSearch(argsJson: string, message: string) {
+      const { env } = createMockEnv({
+        aiRunImpl: async () =>
+          sseReadableStream([
+            openaiSseChunk({
+              toolCalls: [
+                {
+                  index: 0,
+                  id: 'call_search',
+                  type: 'function',
+                  function: {
+                    name: 'searchFlights',
+                    arguments: argsJson,
+                  },
+                },
+              ],
+              finishReason: 'tool_calls',
+            }),
+            sseDone(),
+          ]),
+      })
+      const response = await postChatStream({ message, language: 'en' }, env)
+      return readSseEvents(response)
+    }
+
+    const unsupported = await runSearch(
+      '{"origin":"LHR","destination":"JFK","date":"2099-06-15"}',
+      'Flights from London to New York on 2099-06-15',
+    )
+    const unsupportedFlight = unsupported.find((e) => e.type === 'flight_results')
+    const unsupportedDone = unsupported.find((e) => e.type === 'done')
+    expect(unsupportedFlight?.type).toBe('flight_results')
+    expect(unsupportedDone?.type).toBe('done')
+    if (unsupportedFlight?.type === 'flight_results' && unsupportedDone?.type === 'done') {
+      expect(unsupportedFlight.flightResults.ok).toBe(false)
+      if (!unsupportedFlight.flightResults.ok) {
+        expect(unsupportedFlight.flightResults.errorCode).toBe('UNSUPPORTED_ROUTE')
+        expect(unsupportedFlight.flightResults.flights).toEqual([])
+      }
+      expect(unsupportedDone.flightResults).toEqual(unsupportedFlight.flightResults)
+      expect(unsupportedDone.reply.toLowerCase()).toContain('changing the travel date will not')
+    }
+
+    const sameAirport = await runSearch(
+      '{"origin":"DEL","destination":"DEL","date":"2099-06-15"}',
+      'Flights from Delhi to Delhi on 2099-06-15',
+    )
+    const sameFlight = sameAirport.find((e) => e.type === 'flight_results')
+    const sameDone = sameAirport.find((e) => e.type === 'done')
+    if (sameFlight?.type === 'flight_results' && sameDone?.type === 'done') {
+      expect(sameFlight.flightResults.ok).toBe(false)
+      if (!sameFlight.flightResults.ok) {
+        expect(sameFlight.flightResults.errorCode).toBe('SAME_ORIGIN_DESTINATION')
+        expect(sameFlight.flightResults.flights).toEqual([])
+      }
+      expect(sameDone.flightResults).toEqual(sameFlight.flightResults)
+    }
+
+    const emptyInventory = await runSearch(
+      '{"origin":"DEL","destination":"JFK","date":"2026-12-02"}',
+      'Flights from Delhi to New York on 2026-12-02',
+    )
+    const emptyFlight = emptyInventory.find((e) => e.type === 'flight_results')
+    const emptyDone = emptyInventory.find((e) => e.type === 'done')
+    if (emptyFlight?.type === 'flight_results' && emptyDone?.type === 'done') {
+      expect(emptyFlight.flightResults.ok).toBe(true)
+      if (emptyFlight.flightResults.ok) {
+        expect(emptyFlight.flightResults.status).toBe('NO_FLIGHTS_AVAILABLE')
+        expect(emptyFlight.flightResults.flights).toEqual([])
+      }
+      expect(emptyDone.flightResults).toEqual(emptyFlight.flightResults)
+      expect(emptyDone.reply).toContain('route is supported')
     }
   })
 
@@ -403,26 +469,40 @@ describe('POST /api/chat/stream (mocked)', () => {
     const events = await readSseEvents(response)
     const serialized = JSON.stringify(events)
 
-    expect(serialized).not.toContain('searchFlights')
-    expect(serialized).not.toContain('2099-06-15')
+    // Tool call envelopes stay server-side; structured flight cards may include the date.
     expect(serialized).not.toContain('call_flights')
+    expect(serialized).not.toContain('"name":"searchFlights"')
 
     expect(events.some((e) => e.type === 'status' && e.phase === 'searching_flights')).toBe(
       true,
     )
     expect(events.some((e) => e.type === 'status' && e.phase === 'generating')).toBe(true)
 
+    const flightEvent = events.find((e) => e.type === 'flight_results')
+    expect(flightEvent?.type).toBe('flight_results')
+    if (flightEvent?.type === 'flight_results') {
+      expect(flightEvent.flightResults.ok).toBe(true)
+      if (flightEvent.flightResults.ok) {
+        expect(flightEvent.flightResults.query.date).toBe('2099-06-15')
+        expect(flightEvent.flightResults.flights.length).toBeGreaterThan(0)
+        expect(
+          flightEvent.flightResults.flights.every((flight) => flight.isSimulated),
+        ).toBe(true)
+      }
+    }
+
     const done = events.find((e) => e.type === 'done')
     expect(done?.type).toBe('done')
     if (done?.type === 'done') {
-      expect(done.reply).toContain('simulated flights')
-      expect(done.inferencesUsed).toBe(2)
+      expect(done.reply).toContain('simulated options')
+      expect(done.reply).toContain('cards')
+      expect(done.inferencesUsed).toBe(1)
+      expect(done.flightResults).toEqual(
+        flightEvent?.type === 'flight_results' ? flightEvent.flightResults : undefined,
+      )
     }
 
-    expect(aiRun).toHaveBeenCalledTimes(2)
-    const secondInput = aiRun.mock.calls[1]![1] as { tool_choice: string; stream: boolean }
-    expect(secondInput.tool_choice).toBe('none')
-    expect(secondInput.stream).toBe(true)
+    expect(aiRun).toHaveBeenCalledTimes(1)
   })
 
   it('emits a typed error event for upstream failures after SSE starts', async () => {

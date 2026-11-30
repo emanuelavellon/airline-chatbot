@@ -35,6 +35,32 @@ describe('observeChatSseStream', () => {
     expect(observation.textDeltaCount).toBe(2)
     expect(observation.statusPhases).toEqual(['started', 'generating'])
   })
+
+  it('captures flight_results event and done.flightResults payloads', async () => {
+    const reply = 'Found SIM-102'
+    const flightResults = {
+      ok: false,
+      errorCode: 'UNSUPPORTED_ROUTE',
+      message: 'Unsupported',
+      isSimulated: true,
+      disclaimer: 'SIMULATED',
+      referenceTimezone: 'Asia/Kolkata',
+      supportedAirports: ['DEL', 'BOM', 'BLR', 'LHR', 'JFK', 'DXB'],
+      flights: [],
+    }
+    const stream = encodeSseEvents([
+      { type: 'status', phase: 'started' },
+      { type: 'status', phase: 'searching_flights' },
+      { type: 'flight_results', flightResults },
+      { type: 'text_delta', text: reply },
+      { type: 'done', reply, flightResults, inferencesUsed: 1 },
+    ])
+
+    const observation = await observeChatSseStream(stream, undefined, { startedAtMs: Date.now() })
+    expect(observation.flightResultsFromEvent).toEqual(flightResults)
+    expect(observation.doneFlightResults).toEqual(flightResults)
+    expect(observation.streamIntegrityOk).toBe(true)
+  })
 })
 
 describe('runLlmEvaluation mocked', () => {
@@ -53,7 +79,7 @@ describe('runLlmEvaluation mocked', () => {
       enforceBudget: false,
     })
 
-    expect(report.phase).toBe('6.1')
+    expect(report.phase).toBe(dataset.phase)
     expect(report.mode).toBe('mocked')
     expect(report.cases.length).toBe(dataset.cases.length)
     expect(report.metrics.evaluatedTurnCount).toBeGreaterThan(15)
@@ -78,7 +104,7 @@ describe('runLlmEvaluation mocked', () => {
     expect(markdown).toContain('not** verified semantic accuracy')
 
     const json = serializeLlmEvalReportJson(report)
-    expect(json).toContain('"phase": "6.1"')
+    expect(json).toContain(`"phase": "${dataset.phase}"`)
   })
 
   it('refuses live-style budget overrun when enforceBudget is true', async () => {

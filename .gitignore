@@ -46,5 +46,11 @@ data/rag/.tmp-chunk-test/
 # Generated LLM evaluation reports (Phase 6.1+) — baselines/ are preserved and tracked
 data/eval/llm-eval-report.json
 data/eval/llm-eval-report.md
+data/eval/llm-eval-targeted-report.json
+data/eval/llm-eval-targeted-report.md
+data/eval/llm-eval-report-phase-*.json
+data/eval/llm-eval-report-phase-*.md
+data/eval/llm-eval-mocked-*.json
+data/eval/llm-eval-mocked-*.md
 data/eval/llm-eval-regrade-report.json
 data/eval/llm-eval-regrade-report.md

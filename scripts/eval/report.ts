@@ -14,7 +14,7 @@ function formatMs(value: number | null): string {
 export function renderLlmEvalMarkdown(report: LlmEvalReport): string {
   const lines: string[] = []
 
-  lines.push('# LLM Evaluation Report — Phase 6.1')
+  lines.push(`# LLM Evaluation Report — Phase ${report.phase}`)
   lines.push('')
   lines.push(`- Generated at: \`${report.generatedAt}\``)
   lines.push(`- Mode: **${report.mode}**`)

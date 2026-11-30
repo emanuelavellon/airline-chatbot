@@ -5,6 +5,7 @@ import {
   MAX_HISTORY_MESSAGE_LENGTH,
   MAX_HISTORY_MESSAGES,
   MAX_USER_MESSAGE_LENGTH,
+  type ChatFlightResults,
   type ChatHistoryMessage,
   type ChatRequest as ApiChatRequest,
   type ChatResponse as ApiChatResponse,
@@ -204,8 +205,10 @@ export async function consumeChatSseStream(
 ): Promise<ApiChatResponse> {
   let accumulated = ''
   let sources: ChatSource[] | undefined
+  let flightResults: ChatFlightResults | undefined
   let doneReply: string | null = null
   let doneSources: ChatSource[] | undefined
+  let doneFlightResults: ChatFlightResults | undefined
   let sawDone = false
 
   try {
@@ -241,10 +244,15 @@ export async function consumeChatSseStream(
           sources = event.sources
           handlers.onSources?.(event.sources)
           break
+        case 'flight_results':
+          flightResults = event.flightResults
+          handlers.onFlightResults?.(event.flightResults)
+          break
         case 'done':
           sawDone = true
           doneReply = event.reply
           doneSources = event.sources
+          doneFlightResults = event.flightResults
           break
         case 'error': {
           if (event.code === 'CANCELLED') {
@@ -274,9 +282,12 @@ export async function consumeChatSseStream(
   }
 
   const finalSources = doneSources ?? sources
-  return finalSources && finalSources.length > 0
-    ? { reply: doneReply, sources: finalSources }
-    : { reply: doneReply }
+  const finalFlights = doneFlightResults ?? flightResults
+  return {
+    reply: doneReply,
+    ...(finalSources && finalSources.length > 0 ? { sources: finalSources } : {}),
+    ...(finalFlights ? { flightResults: finalFlights } : {}),
+  }
 }
 
 export interface ApiChatServiceOptions {

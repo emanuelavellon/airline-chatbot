@@ -8,16 +8,23 @@ import { parseLlmEvalDataset } from './schema'
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 describe('parseLlmEvalDataset', () => {
-  it('loads and validates the committed Phase 6.1 dataset', async () => {
+  it('loads and validates the committed LLM eval dataset', async () => {
     const raw = JSON.parse(
       await readFile(path.join(PROJECT_ROOT, DEFAULT_LLM_EVAL_DATASET_PATH), 'utf8'),
     ) as unknown
     const dataset = parseLlmEvalDataset(raw)
 
-    expect(dataset.phase).toBe('6.1')
+    expect(['6.1', '6.3.2', '6.4', '6.4.2', '6.5.1']).toContain(dataset.phase)
+    expect(dataset.version).toBe('6.5.1')
     expect(dataset.contentReuse.mayPublishSubstantialContent).toBe(false)
     expect(dataset.cases.length).toBeGreaterThanOrEqual(18)
-    expect(dataset.cases.length).toBeLessThanOrEqual(24)
+    expect(dataset.cases.length).toBeLessThanOrEqual(25)
+    expect(dataset.cases.some((item) => item.id === 'hindi-checkin-domestic-international')).toBe(
+      true,
+    )
+    expect(dataset.cases.some((item) => item.id === 'flight-sim-102-attribute-grounding')).toBe(
+      true,
+    )
 
     const categories = new Set(dataset.cases.map((item) => item.category))
     for (const required of [

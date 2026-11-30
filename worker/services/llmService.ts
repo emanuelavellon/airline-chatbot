@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import type { ChatLanguage, ChatRequest, ChatSource } from '../../shared/chatSchema'
+import type {
+  ChatFlightResults,
+  ChatLanguage,
+  ChatRequest,
+  ChatSource,
+} from '../../shared/chatSchema'
 import { buildSystemPrompt } from '../prompts/systemPrompt'
 import {
   CHAT_TOOLS,
@@ -7,8 +12,13 @@ import {
   ToolValidationError,
   validateSingleChatToolCall,
 } from '../tools/chatTools'
-import { formatDeterministicFlightSummary } from '../tools/flightTools'
+import {
+  formatDeterministicFlightDetails,
+  formatDeterministicFlightSummary,
+  toChatFlightResults,
+} from '../tools/flightTools'
 import { formatDeterministicPolicySummary, type PolicyToolExecutor } from '../tools/policyTools'
+import { groundTextOnlyFlightReply } from './flightGroundingGuard'
 import {
   parseAndStripGroundingStatus,
   resolvePolicyChatSources,
@@ -18,6 +28,7 @@ import {
   discardIncompleteInternalMarkerSuffix,
   stripCompleteInternalMarkers,
 } from './internalMarkers'
+import { fixKnownMarkdownGlitches } from './markdownGlitchFix'
 import { UsageQuotaError } from './usageService'
 
 export const GEMMA_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it' as const
@@ -114,11 +125,22 @@ export function buildModelMessages(
  * (`<|channel>` / `<channel|>` / `<|think|>`).
  */
 export function stripInternalReasoning(rawContent: string): string {
-  return discardIncompleteInternalMarkerSuffix(stripCompleteInternalMarkers(rawContent))
+  const cleaned = discardIncompleteInternalMarkerSuffix(stripCompleteInternalMarkers(rawContent))
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/[ \t]{2,}/g, ' ')
     .trim()
+  // Phase 6.4.2 — fix known Markdown glitches after marker cleanup (non-destructive).
+  return fixKnownMarkdownGlitches(cleaned)
+}
+
+/** Concatenate prior user/assistant turns for grounding-guard context (not inventory). */
+export function historyTextFromMessages(messages: GemmaMessages): string {
+  return messages
+    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .map((message) => (typeof message.content === 'string' ? message.content : ''))
+    .filter((content) => content.length > 0)
+    .join('\n')
 }
 
 function isProviderQuotaError(error: unknown): boolean {
@@ -233,10 +255,15 @@ export interface GenerateReplyResult {
   reply: string
   /** Server-derived knowledge-base references (omit when not applicable). */
   sources?: ChatSource[]
+  /**
+   * Phase 6.3 — validated simulated flight payload from searchFlights.
+   * Never derived from model Markdown; omit when the flight tool did not run.
+   */
+  flightResults?: ChatFlightResults
   /** Total daily-quota units reserved (Gemma + query embeddings). */
   inferencesUsed: number
   toolExecuted: boolean
-  toolName?: 'searchFlights' | 'lookupAirlinePolicies'
+  toolName?: 'searchFlights' | 'getFlightDetails' | 'lookupAirlinePolicies'
   usedQuotaFallback?: boolean
 }
 
@@ -283,10 +310,26 @@ export async function generateChatReply(
     }
 
     const directReply = extractRequiredTextReply(firstCompletion, params.language, 1)
+    const lastUserMessage = [...params.messages]
+      .reverse()
+      .find((message) => message.role === 'user' && typeof message.content === 'string')
+    const userMessage =
+      typeof lastUserMessage?.content === 'string' ? lastUserMessage.content : ''
+
+    const grounded = await groundTextOnlyFlightReply({
+      language: params.language,
+      userMessage,
+      modelReply: directReply,
+      historyText: historyTextFromMessages(params.messages),
+      flightProvider,
+    })
+
     return {
-      reply: directReply,
+      reply: grounded.reply,
+      ...(grounded.flightResults ? { flightResults: grounded.flightResults } : {}),
       inferencesUsed,
-      toolExecuted: false,
+      toolExecuted: grounded.resolvedViaProvider,
+      ...(grounded.resolvedViaProvider ? { toolName: 'getFlightDetails' as const } : {}),
     }
   }
 
@@ -326,7 +369,9 @@ export async function generateChatReply(
       'PROVIDER_UNAVAILABLE',
       validatedToolCall.kind === 'policy'
         ? 'Policy retrieval service failed.'
-        : 'Flight search service failed.',
+        : validatedToolCall.kind === 'flight_details'
+          ? 'Flight details service failed.'
+          : 'Flight search service failed.',
     )
   }
 
@@ -341,6 +386,28 @@ export async function generateChatReply(
         rerankEnabled: executed.policyResult.rerankEnabled,
       }),
     )
+  } else if (executed.kind === 'flight_details') {
+    console.info(
+      JSON.stringify({
+        event: 'tool_get_flight_details_executed',
+        ok: executed.detailsResult.ok,
+        status: executed.detailsResult.ok
+          ? executed.detailsResult.flight.flightNumber
+          : executed.detailsResult.errorCode,
+      }),
+    )
+
+    // Prefer deterministic grounded attributes (1 inference total; no second Gemma).
+    const reply = formatDeterministicFlightDetails(executed.detailsResult, params.language)
+    return {
+      reply,
+      ...(executed.detailsResult.ok
+        ? { flightResults: toChatFlightResults(executed.detailsResult.asSearchResult) }
+        : {}),
+      inferencesUsed,
+      toolExecuted: true,
+      toolName: 'getFlightDetails',
+    }
   } else {
     console.info(
       JSON.stringify({
@@ -352,11 +419,20 @@ export async function generateChatReply(
         flightCount: executed.flightResult.flights.length,
       }),
     )
+
+    // Phase 6.4 — deterministic EN/HI summary (1 inference; no second Gemma).
+    return {
+      reply: formatDeterministicFlightSummary(executed.flightResult, params.language),
+      flightResults: toChatFlightResults(executed.flightResult),
+      inferencesUsed,
+      toolExecuted: true,
+      toolName: 'searchFlights',
+    }
   }
 
-  // Final Gemma inference: reserve quota independently at the per-inference boundary.
-  // If daily quota is exhausted after a verified tool execution, return a concise
-  // deterministic localized summary without making a second AI.run call.
+  // Final Gemma inference (policy path only): reserve quota independently.
+  // If daily quota is exhausted after a verified policy retrieval, return a
+  // concise deterministic localized summary without a second AI.run call.
   try {
     await params.reserveQuota?.()
     inferencesUsed += 1
@@ -366,18 +442,9 @@ export async function generateChatReply(
         JSON.stringify({
           event: 'llm_second_inference_quota_fallback',
           language: params.language,
-          tool: validatedToolCall.kind,
+          tool: 'policy',
         }),
       )
-      if (executed.kind === 'flight') {
-        return {
-          reply: formatDeterministicFlightSummary(executed.flightResult, params.language),
-          inferencesUsed,
-          toolExecuted: true,
-          toolName: 'searchFlights',
-          usedQuotaFallback: true,
-        }
-      }
       // Quota fallback has no model grounding trailer — fail closed (omit sources).
       return {
         reply: formatDeterministicPolicySummary(executed.policyResult, params.language),
@@ -447,15 +514,6 @@ export async function generateChatReply(
   }
 
   const finalReply = extractRequiredTextReply(secondCompletion, params.language, 2)
-
-  if (executed.kind !== 'policy') {
-    return {
-      reply: finalReply,
-      inferencesUsed,
-      toolExecuted: true,
-      toolName: 'searchFlights',
-    }
-  }
 
   // Retrieval success ≠ sufficient evidence. Attach sources only when the same
   // generation call explicitly marks grounding as supported.

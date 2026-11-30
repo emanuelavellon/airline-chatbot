@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { chatFlightResultsSchema } from './flightResultsSchema'
 
 export const MAX_USER_MESSAGE_LENGTH = 2000
 export const MAX_HISTORY_MESSAGES = 6
@@ -6,6 +7,12 @@ export const MAX_HISTORY_MESSAGE_LENGTH = 1000
 export const MAX_COMBINED_INPUT_LENGTH = 8000
 export const MAX_REQUEST_BODY_BYTES = 64 * 1024
 export const MAX_CHAT_SOURCES = 8 as const
+
+export { chatFlightResultsSchema }
+export type {
+  ChatFlightResults,
+  ChatSimulatedFlight,
+} from './flightResultsSchema'
 
 export const languageSchema = z.enum(['en', 'hi'])
 export const historyRoleSchema = z.enum(['user', 'assistant'])
@@ -65,12 +72,15 @@ export const chatRequestSchema = z
   )
 
 /**
- * Chat API response. `sources` is optional so general/flight turns stay lean and
- * future streaming can emit reply chunks before a final sources payload.
+ * Chat API response.
+ * - `sources`: optional grounded policy references.
+ * - `flightResults`: optional server-authored simulated flight payload from
+ *   validated `searchFlights` (never derived from model Markdown).
  */
 export const chatResponseSchema = z.strictObject({
   reply: z.string().trim().min(1, 'Assistant reply must not be empty.'),
   sources: z.array(chatSourceSchema).max(MAX_CHAT_SOURCES).optional(),
+  flightResults: chatFlightResultsSchema.optional(),
 })
 
 export type ChatLanguage = z.infer<typeof languageSchema>
