@@ -42,3 +42,9 @@ data/rag/ingestion-report.json
 data/rag/retrieval-eval-report.json
 data/rag/smoke-validation-report.json
 data/rag/.tmp-chunk-test/
+
+# Generated LLM evaluation reports (Phase 6.1+) — baselines/ are preserved and tracked
+data/eval/llm-eval-report.json
+data/eval/llm-eval-report.md
+data/eval/llm-eval-regrade-report.json
+data/eval/llm-eval-regrade-report.md

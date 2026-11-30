@@ -24,6 +24,9 @@
   },
   "include": [
     "scripts/rag/**/*.ts",
+    "scripts/eval/**/*.ts",
+    "shared/chatSchema.ts",
+    "shared/chatStreamSchema.ts",
     "worker/schemas/ragIngestSchema.ts",
     "worker/services/embeddingService.ts",
     "worker/services/vectorStoreService.ts",

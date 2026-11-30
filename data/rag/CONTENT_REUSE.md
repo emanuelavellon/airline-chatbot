@@ -22,6 +22,7 @@ Recorded automatically at collection time in `documents.json` / `extraction-repo
 - Live remote smoke requires `RAG_SMOKE_LIVE=true` + `CLOUDFLARE_REMOTE_AI=true`.
 - Phase 4.3.3 full official-corpus ingest uses namespace `air-india-policies-v1` (isolated from smoke) and requires `RAG_INGEST_LIVE=true` + `RAG_CORPUS_INGEST_AUTHORIZED=true` + `CLOUDFLARE_REMOTE_AI=true` after content-reuse review. Do not republish substantial website text as a content product.
 - Phase 4.3.4 retrieval eval fixtures (`retrieval-eval-fixtures.json`) may list chunk IDs and short answer-bearing phrases only. Live eval requires `RAG_RETRIEVAL_EVAL_LIVE=true` + `RAG_CORPUS_INGEST_AUTHORIZED=true` + `CLOUDFLARE_REMOTE_AI=true`. Do not embed substantial policy extracts in fixtures or published reports.
+- Phase 6.1 LLM eval dataset (`data/eval/llm-eval-dataset.json`) may list short keyword anchors and document IDs only. Live LLM eval requires `LLM_EVAL_LIVE=true` against an already-approved `dev:ai` chat endpoint and must respect `LLM_EVAL_BUDGET` / daily inference limits. Do not republish substantial website text in eval reports.
 - Always attribute the official `sourceUrl`. Prefer linking users to the live official page.
 - Do **not** bypass access controls, CAPTCHAs, or robots directives.
 - Do **not** query booking forms, web check-in, or live flight-status APIs for passenger data.

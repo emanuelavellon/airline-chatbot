@@ -22,6 +22,20 @@ describe('stripInternalReasoning (Phase 4.5 marker cleanup)', () => {
       'Keep the word thoughtful intact.',
     )
   })
+
+  it('strips Gemma channel control tokens without damaging Hindi किग्रा prose', () => {
+    expect(
+      stripInternalReasoning(
+        '<channel|>नमस्ते! अधिकतम वजन 7 किग्रा (15 lb) है।',
+      ),
+    ).toBe('नमस्ते! अधिकतम वजन 7 किग्रा (15 lb) है।')
+
+    expect(
+      stripInternalReasoning(
+        '<|channel>thought\nhidden\n<channel|>Economy cabin limit is 7 kg.',
+      ),
+    ).toBe('Economy cabin limit is 7 kg.')
+  })
 })
 
 describe('truncateExcerpt (policy condition preservation)', () => {

@@ -5,30 +5,20 @@
  * `finish().emit` MUST equal `finish().visibleReply` exactly. The accumulated
  * emitted string is the single source of truth for `done.reply` — never
  * recompute a competing sanitized copy from raw with trim/strip that can diverge.
+ *
+ * Phase 6.2.2 — also strips Gemma channel control tokens (`<|channel>` / `<channel|>`)
+ * including fragments across arbitrary chunk boundaries.
  */
 
 import { POLICY_GROUNDING_TRAILER_PATTERN } from './groundingStatus'
+import {
+  discardIncompleteInternalMarkerSuffix,
+  internalMarkerHoldbackLength,
+  stripCompleteInternalMarkers,
+} from './internalMarkers'
 
 /** Longest grounding trailer body (without leading whitespace). */
 const GROUNDING_TRAILER_BODY = '[[maharaja_grounding:insufficient]]'
-
-const CLOSED_THOUGHT_TAG_PATTERN =
-  /<(?:\/)?(?:dom_)?(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:dom_)?(?:thought|thinking)>/gi
-
-const UNCLOSED_THOUGHT_OPEN_PATTERN =
-  /<(?:dom_)?(?:thought|thinking)\b[^>]*>(?![\s\S]*?<\/(?:dom_)?(?:thought|thinking)>)/i
-
-/** Incomplete open/close tag prefixes held back until complete or stream ends. */
-const MARKER_PREFIXES = [
-  '<dom_thought',
-  '</dom_thought',
-  '<thought',
-  '</thought',
-  '<thinking',
-  '</thinking',
-  'dom_thought',
-  '/dom_thought',
-] as const
 
 export interface StreamSanitizeFlushResult {
   /** Safe leftover text to emit (may be empty). */
@@ -41,30 +31,8 @@ export interface StreamSanitizeFlushResult {
 }
 
 function holdbackLength(text: string): number {
-  let hold = 0
+  let hold = internalMarkerHoldbackLength(text)
   const lower = text.toLowerCase()
-
-  // Unclosed thought/thinking open tag: hold from the tag to the end.
-  const unclosed = text.match(UNCLOSED_THOUGHT_OPEN_PATTERN)
-  if (unclosed && unclosed.index !== undefined) {
-    hold = Math.max(hold, text.length - unclosed.index)
-  }
-
-  for (const candidate of MARKER_PREFIXES) {
-    const max = Math.min(candidate.length, lower.length)
-    for (let len = max; len >= 1; len -= 1) {
-      if (lower.endsWith(candidate.slice(0, len))) {
-        hold = Math.max(hold, len)
-        break
-      }
-    }
-  }
-  if (lower.endsWith('<')) hold = Math.max(hold, 1)
-
-  const bareTail = lower.match(
-    /(?:^|[\s/])(d|do|dom|dom_|dom_t|dom_th|dom_tho|dom_thou|dom_thoug|dom_thought)$/,
-  )
-  if (bareTail?.[1]) hold = Math.max(hold, bareTail[1].length)
 
   // Grounding trailer: hold from the start of `[[` (not lastIndexOf '[' — that
   // points at the second bracket of `[[` and incorrectly releases preceding newlines).
@@ -119,29 +87,9 @@ function stripCompleteGroundingTrailer(text: string): string {
   return text.slice(0, match.index)
 }
 
-function stripCompleteMarkers(text: string): string {
-  // Remove complete markers only. Do not trim or rewrite unrelated prose.
-  // Collapse spaces solely where a marker removal can leave a double gap.
-  return text
-    .replace(CLOSED_THOUGHT_TAG_PATTERN, '')
-    .replace(/(?:^|\s)(?:\/)?dom_thought(?=\s|$)/gi, (match) => (/^\s/.test(match) ? ' ' : ''))
-    .replace(/[ \t]{2,}/g, ' ')
-}
-
 /** Drop incomplete marker / trailer prefixes that never completed before EOS. */
 function discardIncompleteSuffix(text: string): string {
-  let result = text
-
-  // Incomplete thought open tag through EOS.
-  result = result.replace(/<(?:\/)?(?:dom_)?(?:thought|thinking)\b[^>]*>[\s\S]*$/i, '')
-
-  // Incomplete bare dom_thought prefix at EOS.
-  result = result.replace(/(?:^|[\s/])(?:\/)?dom_thought$/i, (match) =>
-    /^\s/.test(match) || match.startsWith('/') ? match[0]! : '',
-  )
-  result = result.replace(/(?:^|[\s/])(?:\/)?dom_t(?:h(?:o(?:u(?:g(?:h(?:t)?)?)?)?)?)?$/i, (match) =>
-    /^\s/.test(match) || match.startsWith('/') ? match[0]! : '',
-  )
+  let result = discardIncompleteInternalMarkerSuffix(text)
 
   // Incomplete grounding trailer prefix at EOS (including a lone '[' / '[[…').
   const lower = result.toLowerCase()
@@ -182,7 +130,10 @@ export class StreamTextSanitizer {
     this.raw += delta
     this.pending += delta
 
-    this.pending = stripCompleteMarkers(this.pending)
+    // Keep orphan `<|channel>` opens during streaming so thought blocks can close.
+    this.pending = stripCompleteInternalMarkers(this.pending, {
+      stripOrphanChannelOpens: false,
+    })
     this.pending = stripCompleteGroundingTrailer(this.pending)
 
     return this.releaseSafePrefix()
@@ -194,7 +145,9 @@ export class StreamTextSanitizer {
    * already-emitted prose.
    */
   finish(): StreamSanitizeFlushResult {
-    this.pending = stripCompleteMarkers(this.pending)
+    this.pending = stripCompleteInternalMarkers(this.pending, {
+      stripOrphanChannelOpens: false,
+    })
     this.pending = stripCompleteGroundingTrailer(this.pending)
     this.pending = discardIncompleteSuffix(this.pending)
 

@@ -14,6 +14,10 @@ import {
   resolvePolicyChatSources,
 } from './groundingStatus'
 import { mockFlightProvider, type FlightProvider } from './flightProvider'
+import {
+  discardIncompleteInternalMarkerSuffix,
+  stripCompleteInternalMarkers,
+} from './internalMarkers'
 import { UsageQuotaError } from './usageService'
 
 export const GEMMA_MODEL_ID = '@cf/google/gemma-4-26b-a4b-it' as const
@@ -83,13 +87,6 @@ const gemmaCompletionSchema = z.object({
 
 type ParsedCompletion = z.infer<typeof gemmaCompletionSchema>
 
-/** XML-like closed thought / reasoning blocks (including leaked variants such as dom_thought). */
-const CLOSED_THOUGHT_TAG_PATTERN =
-  /<(?:\/)?(?:dom_)?(?:thought|thinking)\b[^>]*>[\s\S]*?<\/(?:dom_)?(?:thought|thinking)>/gi
-/** Unclosed thought / reasoning open tags through end of string. */
-const UNCLOSED_THOUGHT_TAG_PATTERN = /<(?:\/)?(?:dom_)?(?:thought|thinking)\b[^>]*>[\s\S]*$/i
-/** Bare leaked markers that are not valid prose (keep word-boundary safe). */
-const BARE_LEAKED_MARKER_PATTERN = /(?:^|\s)(?:\/)?dom_thought(?:\s|$)/gi
 const QUOTA_ERROR_PATTERN =
   /\b(429|quota|rate[\s_-]*limit|too many requests|neurons|capacity exceeded|3036|4006)\b/i
 
@@ -112,14 +109,12 @@ export function buildModelMessages(
 }
 
 /**
- * Remove leaked model reasoning markers without damaging legitimate prose.
- * Handles `<thought>`, `<thinking>`, `<dom_thought>`, and bare `dom_thought` tokens.
+ * Remove leaked model reasoning / control markers without damaging legitimate prose.
+ * Handles thought tags, bare `dom_thought`, and Gemma channel tokens
+ * (`<|channel>` / `<channel|>` / `<|think|>`).
  */
 export function stripInternalReasoning(rawContent: string): string {
-  return rawContent
-    .replace(CLOSED_THOUGHT_TAG_PATTERN, ' ')
-    .replace(UNCLOSED_THOUGHT_TAG_PATTERN, ' ')
-    .replace(BARE_LEAKED_MARKER_PATTERN, ' ')
+  return discardIncompleteInternalMarkerSuffix(stripCompleteInternalMarkers(rawContent))
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/[ \t]{2,}/g, ' ')

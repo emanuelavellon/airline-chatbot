@@ -49,6 +49,7 @@ export default defineConfig(({ command }) => {
         'worker/**/*.test.ts',
         'shared/**/*.test.ts',
         'scripts/rag/**/*.test.ts',
+        'scripts/eval/**/*.test.ts',
       ],
     },
   }

@@ -27,7 +27,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['vite.config.ts', 'scripts/rag/**/*.ts'],
+    files: ['vite.config.ts', 'scripts/rag/**/*.ts', 'scripts/eval/**/*.ts'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: {
       globals: globals.node,

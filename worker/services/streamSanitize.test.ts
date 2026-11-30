@@ -118,6 +118,40 @@ describe('StreamTextSanitizer Phase 5.1.1 integrity', () => {
     expect(result.visibleReply).toContain('**7 किग्रा**')
   })
 
+  it('strips orphan Gemma <channel|> leaked as the first delta (Phase 6.2.1 live)', () => {
+    const livePrefix =
+      '<channel|>नमस्ते! मैं महाराजा हूँ।\n\n* **अधिकतम वजन:** 7 किग्रा (15 lb)'
+    const result = runSanitizer(['<channel|>', livePrefix.slice('<channel|>'.length)])
+    expect(result.joined).toBe(result.visibleReply)
+    expect(result.visibleReply.startsWith('<channel|>')).toBe(false)
+    expect(result.visibleReply).toContain('7 किग्रा (15 lb)')
+    expect(result.visibleReply).not.toContain('<channel|>')
+    expect(result.visibleReply).not.toContain('<|channel>')
+    expect(result.deltas[0]).not.toBe('<channel|>')
+  })
+
+  it('strips full Gemma channel thought blocks fragmented across chunks', () => {
+    const result = runSanitizer([
+      '<|chan',
+      'nel>thought\n',
+      'secret reasoning\n',
+      '<chan',
+      'nel|>',
+      'Visible **7 kg** answer.',
+    ])
+    expect(result.joined).toBe(result.visibleReply)
+    expect(result.visibleReply).toBe('Visible **7 kg** answer.')
+    expect(result.visibleReply).not.toContain('secret')
+    expect(result.visibleReply).not.toContain('channel')
+  })
+
+  it('discards incomplete channel open prefixes at end of stream', () => {
+    const result = runSanitizer(['Answer 7 kg.', '<|chan'])
+    expect(result.joined).toBe(result.visibleReply)
+    expect(result.visibleReply).toBe('Answer 7 kg.')
+    expect(result.visibleReply).not.toContain('<|')
+  })
+
   it('keeps concat(deltas) === visibleReply for a long flight-style reply with trailing spaces in chunks', () => {
     const chunks = [
       'Here are the ',
