@@ -8,8 +8,6 @@ An independent airline assistant for the **AI Champions Junior AI Engineer** tec
 
 > Independent assessment project, not affiliated with or endorsed by Air India. Flight data is simulated, and policy answers use previously indexed documents.
 
-![Maharaja — AI Assistant](docs/images/maharaja-demo.png)
-
 ## Contents
 
 | Section |
@@ -19,7 +17,7 @@ An independent airline assistant for the **AI Champions Junior AI Engineer** tec
 | [AI implementation](#ai-implementation) |
 | [Local development](#local-development) |
 | [Deployment & resource management](#deployment-resource-management) |
-| [Testing & evaluation](#testing-evaluation) |
+| [Testing, Benchmarks & Evaluation](#testing-benchmarks-evaluation) |
 | [Exercise requirements coverage](#exercise-requirements-coverage) |
 | [Repository structure](#repository-structure) |
 | [Design decisions & limitations](#design-decisions-limitations) |
@@ -173,16 +171,22 @@ Safety: atomic D1 reservation (fail-closed), request/history/tool validation, pe
 
 General chat and flight tools typically cost **1** attempt; RAG typically **3**. Budgets reset at 00:00 UTC. Neurons may exhaust before the app counter. This is a safeguard, not a guarantee of 300 successful questions. See [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
 
-## Testing & evaluation
+## Testing, Benchmarks & Evaluation
+
+The project includes dedicated benchmarks for RAG retrieval quality, LLM response behavior, latency, and streaming integrity, supporting evidence-based engineering decisions and regression detection.
 
 Historical snapshots—not a guarantee on future prompts. Deterministic checks ≠ semantic accuracy. Detail: [docs/EVALUATION.md](docs/EVALUATION.md).
+
+### Automated Tests & Mock Evaluation
 
 | Check | Result |
 | --- | --- |
 | Full regression (last confirmed) | **320** tests / **43** files; lint, `tsc` and build OK |
 | Offline mock LLM eval | **24/24** graded turns |
 
-**Retrieval** (4 labeled queries):
+### RAG Retrieval Benchmark
+
+Four labeled queries:
 
 | Configuration | Hit@1 | Hit@3 | Hit@5 | MRR |
 | --- | ---: | ---: | ---: | ---: |
@@ -191,7 +195,9 @@ Historical snapshots—not a guarantee on future prompts. Deterministic checks �
 
 Mean retrieval latency in the preserved comparison ≈ **2.27 s**. Sample too small to generalize (including Hindi).
 
-**Live LLM** (local API + hosted AI; independent runs—do not combine):
+### LLM Performance Benchmark
+
+Local API + hosted AI; independent runs—do not combine:
 
 | Run | Deterministic / graded | Mean TTFT | Mean total | Attempts | Stream integrity |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -202,7 +208,9 @@ Mean retrieval latency in the preserved comparison ≈ **2.27 s**. Sample too sm
 
 The unsupported-route retest passed **24** deterministic checks after an SSE flight-result consistency fix. Evaluator coverage: keywords/structure, stream integrity, tool-path status, inference counts, source presence, marker leak, structured flights—not semantic accuracy. Manual rubric exists; comprehensive human grading is incomplete.
 
-**Production smoke (30 Nov 2026):** **7 PASS, 1 PARTIAL, 0 fail.** PARTIAL = web check-in timings OK but no references shown (cause untraced). Includes DEL–BOM search, SIM-102 follow-up, cabin RAG EN/HI, hotel refusal.
+### Production Smoke Tests
+
+**30 Nov 2026 — 7 PASS, 1 PARTIAL, 0 fail.** PARTIAL = web check-in timings OK but no references shown (cause untraced). Includes DEL–BOM search, SIM-102 follow-up, cabin RAG EN/HI, hotel refusal.
 
 ## Exercise requirements coverage
 
